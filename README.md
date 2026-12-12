@@ -27,31 +27,23 @@ Yeni proje aç (bölge: Frankfurt). **Settings → API** sayfasından `Project U
 SQL Editor'de `supabase/migrations/20261212000000_init.sql` dosyasının içeriğini çalıştır.
 
 ### 3. Gizli değerler
-```bash
-openssl rand -base64 32        # WT_ENC_KEY  (KAYBETME: değişirse kayıtlı AI anahtarları çözülemez)
-openssl rand -hex 32           # CRON_SECRET
-npx web-push generate-vapid-keys   # VAPID public/private
-```
-```bash
-supabase login
-supabase link --project-ref PROJE_REF
-supabase secrets set \
-  WT_ENC_KEY="..." \
-  CRON_SECRET="..." \
-  VAPID_PUBLIC_KEY="..." \
-  VAPID_PRIVATE_KEY="..." \
-  VAPID_SUBJECT="mailto:senin@epostan.com" \
-  ALLOWED_ORIGINS="https://KULLANICI.github.io"
-```
+Elle girilecek gizli değer yok. Şifreleme anahtarı ve bildirim (VAPID) anahtarları edge function tarafından ilk kullanımda üretilip Supabase Vault'ta (`wt_enc_key`, `wt_vapid`) saklanır. **Bu iki Vault kaydını silme**: şifreleme anahtarı giderse kayıtlı AI anahtarları çözülemez, VAPID giderse cihazların bildirimi yeniden açması gerekir.
+
+İsteğe bağlı secret'lar: `ALLOWED_ORIGINS` (CORS; boşsa her köken), `SCAN_BATCH` (varsayılan 3), `CRON_SECRET` (tanımlanırsa cron isteğinde `x-cron-secret` başlığı zorunlu olur).
 
 ### 4. Edge function'lar
+CLI ile:
 ```bash
-supabase functions deploy account
+supabase functions deploy account --no-verify-jwt
 supabase functions deploy scan --no-verify-jwt
+```
+Ya da Dashboard → Edge Functions → editörle: `supabase/dist/account.ts` ve `supabase/dist/scan.ts` tek dosyalık paketlerdir. İkisinde de "Verify JWT with legacy secret" kapalı olmalı (oturum fonksiyon içinde doğrulanır). Kaynak değişince paketleri yeniden üret:
+```bash
+cd supabase/functions && for f in account scan; do deno bundle --external 'npm:*' -o ../dist/$f.ts $f/index.ts; done
 ```
 
 ### 5. Zamanlayıcı
-`supabase/cron.sql` içinde `PROJE_REF` ve `CRON_SECRET` yerlerini doldurup SQL Editor'de çalıştır. Her 5 dakikada zamanı gelen takipler taranır.
+`supabase/cron.sql` içinde proje adresini kontrol edip SQL Editor'de çalıştır. Her 5 dakikada zamanı gelen takipler taranır.
 
 ### 6. Arayüz
 `index.html` (CSP satırı) ve `app.js` içindeki `PROJE_REF` ile `ANON_KEY` değerlerini değiştir:
