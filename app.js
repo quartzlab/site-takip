@@ -228,6 +228,13 @@ async function loadTargets() {
   renderTargets();
 }
 
+const fmtTok = (n) => (n >= 1e6 ? (n / 1e6).toFixed(1).replace(".", ",") + " M" : n >= 1000 ? Math.round(n / 1000) + " bin" : String(n));
+function usageText(t) {
+  if (!t.last_run_at || t.last_tokens == null) return "";
+  const last = t.last_skipped ? "değişiklik yok, AI çağrılmadı" : `${fmtTok(t.last_tokens)} token${t.last_searches ? `, ${t.last_searches} arama` : ""}`;
+  return `<br>Son tarama: ${last} · Toplam: ${fmtTok(Number(t.total_tokens) || 0)} token`;
+}
+
 function renderTargets() {
   const box = $("#tlist");
   if (!state.targets.length) {
@@ -249,7 +256,7 @@ function renderTargets() {
       </div>
       ${err}
       <div class="tfoot">
-        <span class="count">${t.last_run_at ? `Son tarama ${rel(t.last_run_at)}${t.last_new_count != null ? `, ${t.last_new_count} yeni` : ""}` : "Henüz taranmadı"}${t.active ? ` · Sıradaki ${rel(t.next_run_at)}` : ""}</span>
+        <span class="count">${t.last_run_at ? `Son tarama ${rel(t.last_run_at)}${t.last_new_count != null ? `, ${t.last_new_count} yeni` : ""}` : "Henüz taranmadı"}${t.active ? ` · Sıradaki ${rel(t.next_run_at)}` : ""}${usageText(t)}</span>
         <span class="acts">
           <button class="btn sm" type="button" data-scan="${t.id}">Şimdi tara</button>
           <a class="btn alt sm" href="#sonuclar?t=${t.id}">Sonuçlar</a>

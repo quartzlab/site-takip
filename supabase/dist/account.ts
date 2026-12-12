@@ -189,8 +189,8 @@ async function listModels(p, key) {
 function defaultModel(p, ids) {
   if (!ids.length) return null;
   const pick = (re, not) => ids.find((id) => re.test(id) && !(not && not.test(id)));
-  if (p === "claude") return pick(/sonnet/) || ids[0];
-  if (p === "openai") return pick(/^gpt-\d/, /(mini|nano|chat|preview|pro)/) || pick(/^gpt-/) || ids[0];
+  if (p === "claude") return pick(/haiku/) || pick(/sonnet/) || ids[0];
+  if (p === "openai") return pick(/^gpt-\d[\d.]*-mini$/) || pick(/mini/, /(nano|chat|preview|audio|realtime)/) || pick(/^gpt-/) || ids[0];
   return pick(/flash/, /(lite|preview|exp|thinking)/) || pick(/flash/) || ids[0];
 }
 async function ask(p, key, model, o) {
@@ -203,7 +203,7 @@ async function askClaude(key, model, o) {
     {
       type: "web_search_20250305",
       name: "web_search",
-      max_uses: 5,
+      max_uses: 2,
       ...o.allowedDomains?.length ? {
         allowed_domains: o.allowedDomains
       } : {}
@@ -215,6 +215,11 @@ async function askClaude(key, model, o) {
       content: o.prompt
     }
   ];
+  const usage = {
+    input: 0,
+    output: 0,
+    searches: 0
+  };
   for (let i = 0; i < 3; i++) {
     const r = await fetchT("https://api.anthropic.com/v1/messages", {
       method: "POST",
@@ -235,6 +240,10 @@ async function askClaude(key, model, o) {
     }, AI_TIMEOUT);
     if (!r.ok) await readErr(r, "Anthropic");
     const j = await r.json();
+    const u = j.usage || {};
+    usage.input += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
+    usage.output += u.output_tokens || 0;
+    usage.searches += u.server_tool_use?.web_search_requests || 0;
     if (j.stop_reason === "pause_turn") {
       messages.push({
         role: "assistant",
@@ -242,7 +251,10 @@ async function askClaude(key, model, o) {
       });
       continue;
     }
-    return (j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
+    return {
+      text: (j.content || []).filter((b) => b.type === "text").map((b) => b.text).join(""),
+      usage
+    };
   }
   throw new Error("Anthropic: arama tamamlanamad\u0131 (pause_turn)");
 }
@@ -275,8 +287,16 @@ async function askOpenAI(key, model, o) {
   }, AI_TIMEOUT);
   if (!r.ok) await readErr(r, "OpenAI");
   const j = await r.json();
-  if (j.output_text) return j.output_text;
-  return (j.output || []).filter((x) => x.type === "message").flatMap((x) => x.content || []).filter((c) => c.type === "output_text").map((c) => c.text).join("");
+  const usage = {
+    input: j.usage?.input_tokens || 0,
+    output: j.usage?.output_tokens || 0,
+    searches: (j.output || []).filter((x) => x.type === "web_search_call").length
+  };
+  const text = j.output_text || (j.output || []).filter((x) => x.type === "message").flatMap((x) => x.content || []).filter((c) => c.type === "output_text").map((c) => c.text).join("");
+  return {
+    text,
+    usage
+  };
 }
 async function askGemini(key, model, o) {
   const prompt = o.webSearch && o.allowedDomains?.length ? `${o.prompt}
@@ -323,7 +343,16 @@ ARAMA KISITI: Yaln\u0131zca \u015Fu alan adlar\u0131ndaki sayfalar\u0131 kullan 
   const j = await r.json();
   const c = j.candidates?.[0];
   if (!c) throw new Error(`Gemini: yan\u0131t yok${j.promptFeedback?.blockReason ? " (" + j.promptFeedback.blockReason + ")" : ""}`);
-  return (c.content?.parts || []).map((x) => x.text || "").join("");
+  const m = j.usageMetadata || {};
+  const usage = {
+    input: (m.promptTokenCount || 0) + (m.toolUsePromptTokenCount || 0),
+    output: (m.candidatesTokenCount || 0) + (m.thoughtsTokenCount || 0),
+    searches: (c.groundingMetadata?.webSearchQueries || []).length
+  };
+  return {
+    text: (c.content?.parts || []).map((x) => x.text || "").join(""),
+    usage
+  };
 }
 function parseItems(text) {
   const tries = [];
@@ -536,11 +565,12 @@ Kurallar:
 - Yaln\u0131zca \xF6l\xE7\xFCte ger\xE7ekten uyan, kendi sayfas\u0131/URL'si olan somut i\xE7erikleri listele (haber, ilan, duyuru, \xFCr\xFCn, yaz\u0131 vb.). Ana sayfa, kategori sayfas\u0131, etiket sayfas\u0131 listeleme.
 - URL'yi asla uydurma. Yaln\u0131zca arama sonu\xE7lar\u0131nda veya verilen sayfa i\xE7eri\u011Finde g\xF6rd\xFC\u011F\xFCn tam adresleri kullan.
 - "Daha \xF6nce bulunanlar" listesindeki adresleri tekrar verme.
+- Ba\u011Flant\u0131 metni \xF6l\xE7\xFCt\xFC de\u011Ferlendirmeye yetmiyorsa ve \xF6l\xE7\xFCte uyma ihtimali makulse listele; \xF6zette hangi \u015Fart\u0131n ilan metninden kontrol edilmesi gerekti\u011Fini yaz.
 - Uyan bir \u015Fey yoksa bo\u015F liste d\xF6nd\xFCr. Az ama do\u011Fru sonu\xE7, \xE7ok ama alakas\u0131z sonu\xE7tan iyidir.
 - En fazla 15 \xF6\u011Fe. \xD6zetler T\xFCrk\xE7e, en fazla 2 c\xFCmle; \xF6l\xE7\xFCte neden uydu\u011Funu belirt.
 - \xC7\u0131kt\u0131 olarak YALNIZCA \u015Fu JSON'u ver, ba\u015Fka metin yazma:
 {"items":[{"title":"...","url":"https://...","summary":"...","date":"i\xE7erikteki tarih ya da bo\u015F","source":"site ad\u0131"}]}`;
-function buildPrompt(t, pages, seen, webSearch) {
+function buildPrompt(t, newLinks, blocked, seen, webSearch, firstRun) {
   const today = (/* @__PURE__ */ new Date()).toLocaleDateString("tr-TR", {
     timeZone: "Europe/Istanbul",
     day: "numeric",
@@ -554,38 +584,34 @@ function buildPrompt(t, pages, seen, webSearch) {
   if (t.topic?.trim()) parts.push(`Konu: ${t.topic.trim()}`);
   parts.push(`\xD6l\xE7\xFCt/filtre: ${t.filter?.trim() || "(\xF6zel \xF6l\xE7\xFCt yok; konuyla do\u011Frudan ilgili, yeni i\xE7erikler)"}`);
   if (t.sites.length) parts.push(`Takip edilen siteler: ${t.sites.join(", ")}`);
-  for (const p of pages) {
-    if (!p.ok) {
-      parts.push(`
-### ${p.url}
-(Sayfa \xE7ekilemedi: ${p.error})`);
-      continue;
-    }
+  if (blocked.length) parts.push(`Eri\u015Filemeyen siteler (bunlarla s\u0131n\u0131rl\u0131 kalma): ${blocked.join(", ")}`);
+  if (newLinks.length) {
     parts.push(`
-### SAYFA: ${p.url}
-Ba\u015Fl\u0131k: ${p.title || "-"}
-Metin:
-${p.text}
-
-Ba\u011Flant\u0131lar (metin -> adres):
-${p.links.map((l) => `- ${l.text} -> ${l.href}`).join("\n")}`);
+### ${firstRun ? "Sitelerdeki ba\u011Flant\u0131lar" : "Sitelerde son taramadan beri YEN\u0130 \xE7\u0131kan ba\u011Flant\u0131lar"} (metin -> adres)`);
+    parts.push(newLinks.map((l) => `- ${l.text} -> ${l.href}`).join("\n"));
   }
   if (seen.length) parts.push(`
 Daha \xF6nce bulunanlar (tekrar verme):
 ${seen.join("\n")}`);
-  parts.push(webSearch ? t.sites.length ? "\nVerilen sayfa i\xE7eri\u011Fini incele; eksik kal\u0131rsa web aramas\u0131yla ayn\u0131 sitelerde ara." : "\nG\xFCncel i\xE7erikleri bulmak i\xE7in web aramas\u0131 yap." : "\nYaln\u0131zca yukar\u0131daki sayfa i\xE7eri\u011Fini kullan.");
+  parts.push(webSearch ? newLinks.length ? "\nYukar\u0131daki ba\u011Flant\u0131lar\u0131 \xF6l\xE7\xFCte g\xF6re de\u011Ferlendir; ayr\u0131ca konuyla ilgili g\xFCncel i\xE7erik i\xE7in k\u0131sa bir web aramas\u0131 yap." : "\nG\xFCncel i\xE7erikleri bulmak i\xE7in web aramas\u0131 yap." : "\nYaln\u0131zca yukar\u0131daki ba\u011Flant\u0131lar\u0131 \xF6l\xE7\xFCte g\xF6re de\u011Ferlendir; web aramas\u0131 yapma.");
   return parts.join("\n");
 }
 async function scanTarget(t) {
   const errors = [];
   const startedAt = (/* @__PURE__ */ new Date()).toISOString();
+  const usage = {
+    input: 0,
+    output: 0,
+    searches: 0
+  };
   try {
-    const [{ data: prof }, keys, { data: prev }] = await Promise.all([
+    const [{ data: prof }, keys, { data: prev }, { data: seenRows }] = await Promise.all([
       admin.from("wt_profiles").select("models").eq("user_id", t.user_id).single(),
       loadKeys(t.user_id),
       admin.from("wt_results").select("url").eq("target_id", t.id).order("created_at", {
         ascending: false
-      }).limit(60)
+      }).limit(30),
+      admin.from("wt_seen").select("url_hash").eq("target_id", t.id).limit(1e4)
     ]);
     const models = prof?.models || {};
     const providers = t.providers.filter((p) => {
@@ -601,6 +627,7 @@ async function scanTarget(t) {
     });
     if (!providers.length) throw new Error(errors.join("; ") || "Kullan\u0131labilir AI yok");
     const pages = await Promise.all(t.sites.map(digestPage));
+    const blocked = [];
     for (const p of pages) {
       if (p.ok) continue;
       const host = (() => {
@@ -610,8 +637,11 @@ async function scanTarget(t) {
           return p.url;
         }
       })();
-      errors.push(/HTTP 40[13]/.test(p.error || "") ? `${host} sunucumuzdan gelen iste\u011Fi engelledi (${p.error}). Bu site yerine konuyla a\xE7\u0131k web aramas\u0131 yap\u0131ld\u0131.` : `${host} \xE7ekilemedi (${p.error})`);
+      blocked.push(host);
+      errors.push(/HTTP 40[13]/.test(p.error || "") ? `${host} sunucumuzdan gelen iste\u011Fi engelledi (${p.error}).${t.topic?.trim() ? " Bu site yerine konuyla a\xE7\u0131k web aramas\u0131 yap\u0131ld\u0131." : ""}` : `${host} \xE7ekilemedi (${p.error})`);
     }
+    const thinPage = (p) => !p.ok || p.text.length < 400 && p.links.length < 10;
+    const usable = pages.filter((p) => !thinPage(p));
     const okDomains = [
       ...new Set(pages.filter((p) => p.ok).map((p) => {
         try {
@@ -632,25 +662,59 @@ async function scanTarget(t) {
     ];
     const hasTopic = !!t.topic?.trim();
     const domains = hasTopic ? okDomains : allDomains;
-    const thin = pages.some((p) => !p.ok || p.text.length < 400 && p.links.length < 10);
-    const webSearch = hasTopic || !t.sites.length || thin;
-    const prompt = buildPrompt(t, pages, (prev || []).map((r) => r.url), webSearch);
-    const pageLinks = new Set(pages.flatMap((p) => p.links.map((l) => normalizeUrl(l.href))).filter(Boolean));
+    const webSearch = hasTopic || !t.sites.length || pages.some(thinPage);
+    const linkMap = /* @__PURE__ */ new Map();
+    for (const p of usable) for (const l of p.links) {
+      const norm = normalizeUrl(l.href);
+      if (norm && !linkMap.has(norm)) linkMap.set(norm, {
+        href: l.href,
+        text: l.text,
+        norm,
+        hash: await sha256(norm)
+      });
+    }
+    const seenSet = new Set((seenRows || []).map((r) => r.url_hash));
+    const firstRun = seenSet.size === 0;
+    const newLinks = [
+      ...linkMap.values()
+    ].filter((l) => !seenSet.has(l.hash)).slice(0, 150);
+    const pageLinks = new Set(linkMap.keys());
+    if (!webSearch && !newLinks.length) {
+      await admin.from("wt_targets").update({
+        last_run_at: startedAt,
+        last_new_count: 0,
+        last_tokens: 0,
+        last_searches: 0,
+        last_skipped: true,
+        last_error: errors.length ? "Uyar\u0131: " + errors.join(" | ").slice(0, 900) : null
+      }).eq("id", t.id);
+      return {
+        newCount: 0,
+        errors,
+        pushed: 0
+      };
+    }
+    const prompt = buildPrompt(t, newLinks, blocked, (prev || []).map((r) => r.url), webSearch, firstRun);
+    let anyOk = false;
     const merged = /* @__PURE__ */ new Map();
     await Promise.all(providers.map(async (p) => {
       try {
-        const text = await ask(p, keys[p], models[p], {
+        const { text, usage: u } = await ask(p, keys[p], models[p], {
           system: SYSTEM,
           prompt,
           webSearch,
           allowedDomains: domains
         });
+        usage.input += u.input;
+        usage.output += u.output;
+        usage.searches += u.searches;
+        anyOk = true;
         for (const it of parseItems(text).slice(0, 20)) {
           if (!it || typeof it.url !== "string") continue;
           const real = p === "gemini" ? await resolveRedirect(it.url) : it.url;
           const norm = normalizeUrl(real);
           if (!norm) continue;
-          if (!t.topic?.trim() && domains.length) {
+          if (!hasTopic && domains.length) {
             const host = new URL(norm).hostname;
             if (!domains.some((d) => host === d || host.endsWith("." + d))) continue;
             if (!webSearch && pageLinks.size && !pageLinks.has(norm)) continue;
@@ -676,6 +740,20 @@ async function scanTarget(t) {
         errors.push(`${NAMES[p]}: ${errMsg(e)}`);
       }
     }));
+    if (anyOk && linkMap.size) {
+      const seenNow = [
+        ...linkMap.values()
+      ].map((l) => ({
+        target_id: t.id,
+        url_hash: l.hash
+      }));
+      for (let i = 0; i < seenNow.length; i += 500) {
+        await admin.from("wt_seen").upsert(seenNow.slice(i, i + 500), {
+          onConflict: "target_id,url_hash",
+          ignoreDuplicates: true
+        });
+      }
+    }
     const rows = await Promise.all([
       ...merged.values()
     ].map(async (m) => ({
@@ -712,11 +790,19 @@ async function scanTarget(t) {
       }
     }
     const allFailed = errors.length && !merged.size && errors.filter((e) => /^(Claude|OpenAI|Gemini):/.test(e)).length >= providers.length;
+    const tokens = usage.input + usage.output;
     await admin.from("wt_targets").update({
       last_run_at: startedAt,
       last_new_count: inserted.length,
+      last_tokens: tokens,
+      last_searches: usage.searches,
+      last_skipped: false,
       last_error: errors.length ? (allFailed ? "" : "Uyar\u0131: ") + errors.join(" | ").slice(0, 900) : null
     }).eq("id", t.id);
+    if (tokens) await admin.rpc("wt_add_usage", {
+      p_id: t.id,
+      p_tokens: tokens
+    });
     return {
       newCount: inserted.length,
       errors,
@@ -724,11 +810,18 @@ async function scanTarget(t) {
     };
   } catch (e) {
     const m = errMsg(e);
+    const tokens = usage.input + usage.output;
     await admin.from("wt_targets").update({
       last_run_at: startedAt,
       last_error: m,
-      last_new_count: 0
+      last_new_count: 0,
+      last_tokens: tokens,
+      last_skipped: false
     }).eq("id", t.id);
+    if (tokens) await admin.rpc("wt_add_usage", {
+      p_id: t.id,
+      p_tokens: tokens
+    });
     return {
       newCount: 0,
       errors: [

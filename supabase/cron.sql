@@ -16,6 +16,6 @@ $$);
 
 -- Günde bir: eski sonuçları buda
 select cron.unschedule('wt-trim') where exists (select 1 from cron.job where jobname = 'wt-trim');
-select cron.schedule('wt-trim', '17 3 * * *', $$ select public.wt_trim_results() $$);
+select cron.schedule('wt-trim', '17 3 * * *', $$ select public.wt_trim_results(); select public.wt_trim_seen(); $$);
 
 -- Kontrol: select * from cron.job_run_details order by start_time desc limit 10;

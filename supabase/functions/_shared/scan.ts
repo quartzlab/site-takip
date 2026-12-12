@@ -16,25 +16,29 @@ Kurallar:
 - Yalnızca ölçüte gerçekten uyan, kendi sayfası/URL'si olan somut içerikleri listele (haber, ilan, duyuru, ürün, yazı vb.). Ana sayfa, kategori sayfası, etiket sayfası listeleme.
 - URL'yi asla uydurma. Yalnızca arama sonuçlarında veya verilen sayfa içeriğinde gördüğün tam adresleri kullan.
 - "Daha önce bulunanlar" listesindeki adresleri tekrar verme.
+- Bağlantı metni ölçütü değerlendirmeye yetmiyorsa ve ölçüte uyma ihtimali makulse listele; özette hangi şartın ilan metninden kontrol edilmesi gerektiğini yaz.
 - Uyan bir şey yoksa boş liste döndür. Az ama doğru sonuç, çok ama alakasız sonuçtan iyidir.
 - En fazla 15 öğe. Özetler Türkçe, en fazla 2 cümle; ölçüte neden uyduğunu belirt.
 - Çıktı olarak YALNIZCA şu JSON'u ver, başka metin yazma:
 {"items":[{"title":"...","url":"https://...","summary":"...","date":"içerikteki tarih ya da boş","source":"site adı"}]}`;
 
-function buildPrompt(t: Target, pages: PageDigest[], seen: string[], webSearch: boolean): string {
+type Link = { href: string; text: string; norm: string; hash: string };
+
+function buildPrompt(t: Target, newLinks: Link[], blocked: string[], seen: string[], webSearch: boolean, firstRun: boolean): string {
   const today = new Date().toLocaleDateString("tr-TR", { timeZone: "Europe/Istanbul", day: "numeric", month: "long", year: "numeric" });
   const parts = [`Bugünün tarihi: ${today}`, `Takip adı: ${t.name}`];
   if (t.topic?.trim()) parts.push(`Konu: ${t.topic.trim()}`);
   parts.push(`Ölçüt/filtre: ${t.filter?.trim() || "(özel ölçüt yok; konuyla doğrudan ilgili, yeni içerikler)"}`);
   if (t.sites.length) parts.push(`Takip edilen siteler: ${t.sites.join(", ")}`);
-  for (const p of pages) {
-    if (!p.ok) { parts.push(`\n### ${p.url}\n(Sayfa çekilemedi: ${p.error})`); continue; }
-    parts.push(`\n### SAYFA: ${p.url}\nBaşlık: ${p.title || "-"}\nMetin:\n${p.text}\n\nBağlantılar (metin -> adres):\n${p.links.map((l) => `- ${l.text} -> ${l.href}`).join("\n")}`);
+  if (blocked.length) parts.push(`Erişilemeyen siteler (bunlarla sınırlı kalma): ${blocked.join(", ")}`);
+  if (newLinks.length) {
+    parts.push(`\n### ${firstRun ? "Sitelerdeki bağlantılar" : "Sitelerde son taramadan beri YENİ çıkan bağlantılar"} (metin -> adres)`);
+    parts.push(newLinks.map((l) => `- ${l.text} -> ${l.href}`).join("\n"));
   }
   if (seen.length) parts.push(`\nDaha önce bulunanlar (tekrar verme):\n${seen.join("\n")}`);
   parts.push(webSearch
-    ? (t.sites.length ? "\nVerilen sayfa içeriğini incele; eksik kalırsa web aramasıyla aynı sitelerde ara." : "\nGüncel içerikleri bulmak için web araması yap.")
-    : "\nYalnızca yukarıdaki sayfa içeriğini kullan.");
+    ? (newLinks.length ? "\nYukarıdaki bağlantıları ölçüte göre değerlendir; ayrıca konuyla ilgili güncel içerik için kısa bir web araması yap." : "\nGüncel içerikleri bulmak için web araması yap.")
+    : "\nYalnızca yukarıdaki bağlantıları ölçüte göre değerlendir; web araması yapma.");
   return parts.join("\n");
 }
 
@@ -42,11 +46,13 @@ function buildPrompt(t: Target, pages: PageDigest[], seen: string[], webSearch: 
 export async function scanTarget(t: Target): Promise<ScanResult> {
   const errors: string[] = [];
   const startedAt = new Date().toISOString();
+  const usage = { input: 0, output: 0, searches: 0 };
   try {
-    const [{ data: prof }, keys, { data: prev }] = await Promise.all([
+    const [{ data: prof }, keys, { data: prev }, { data: seenRows }] = await Promise.all([
       admin.from("wt_profiles").select("models").eq("user_id", t.user_id).single(),
       loadKeys(t.user_id),
-      admin.from("wt_results").select("url").eq("target_id", t.id).order("created_at", { ascending: false }).limit(60),
+      admin.from("wt_results").select("url").eq("target_id", t.id).order("created_at", { ascending: false }).limit(30),
+      admin.from("wt_seen").select("url_hash").eq("target_id", t.id).limit(10000),
     ]);
     const models = (prof?.models || {}) as Record<string, string>;
     const providers = t.providers.filter((p) => {
@@ -58,36 +64,62 @@ export async function scanTarget(t: Target): Promise<ScanResult> {
 
     const pages = await Promise.all(t.sites.map(digestPage));
     // Erişilemeyen siteleri kullanıcıya göster (sessizce "0 yeni" demesin)
+    const blocked: string[] = [];
     for (const p of pages) {
       if (p.ok) continue;
       const host = (() => { try { return new URL(p.url).hostname; } catch { return p.url; } })();
+      blocked.push(host);
       errors.push(/HTTP 40[13]/.test(p.error || "")
-        ? `${host} sunucumuzdan gelen isteği engelledi (${p.error}). Bu site yerine konuyla açık web araması yapıldı.`
+        ? `${host} sunucumuzdan gelen isteği engelledi (${p.error}).${t.topic?.trim() ? " Bu site yerine konuyla açık web araması yapıldı." : ""}`
         : `${host} çekilemedi (${p.error})`);
     }
+    const thinPage = (p: PageDigest) => !p.ok || (p.text.length < 400 && p.links.length < 10);
+    const usable = pages.filter((p) => !thinPage(p));
     const okDomains = [...new Set(pages.filter((p) => p.ok).map((p) => { try { return domainOf(p.url); } catch { return ""; } }).filter(Boolean))];
     const allDomains = [...new Set(t.sites.map((s) => { try { return domainOf(s); } catch { return ""; } }).filter(Boolean))];
     const hasTopic = !!t.topic?.trim();
     // Konu varsa: aramayı yalnızca erişilebilen sitelerle sınırla; hiçbiri erişilemiyorsa açık web'de ara
     const domains = hasTopic ? okDomains : allDomains;
     // Konu varsa ya da sayfa boş/çekilemediyse (JS ile yüklenen siteler) web aramasını aç
-    const thin = pages.some((p) => !p.ok || (p.text.length < 400 && p.links.length < 10));
-    const webSearch = hasTopic || !t.sites.length || thin;
-    const prompt = buildPrompt(t, pages, (prev || []).map((r) => r.url), webSearch);
-    const pageLinks = new Set(pages.flatMap((p) => p.links.map((l) => normalizeUrl(l.href))).filter(Boolean) as string[]);
+    const webSearch = hasTopic || !t.sites.length || pages.some(thinPage);
+
+    // Sayfadaki bağlantıları daha önce görülenlerle karşılaştır: AI'a yalnızca yeniler gider
+    const linkMap = new Map<string, Link>();
+    for (const p of usable) for (const l of p.links) {
+      const norm = normalizeUrl(l.href);
+      if (norm && !linkMap.has(norm)) linkMap.set(norm, { href: l.href, text: l.text, norm, hash: await sha256(norm) });
+    }
+    const seenSet = new Set((seenRows || []).map((r) => r.url_hash));
+    const firstRun = seenSet.size === 0;
+    const newLinks = [...linkMap.values()].filter((l) => !seenSet.has(l.hash)).slice(0, 150);
+    const pageLinks = new Set(linkMap.keys());
+
+    // Değişiklik yoksa ve arama gerekmiyorsa AI'ı hiç çağırma (0 token)
+    if (!webSearch && !newLinks.length) {
+      await admin.from("wt_targets").update({
+        last_run_at: startedAt, last_new_count: 0, last_tokens: 0, last_searches: 0, last_skipped: true,
+        last_error: errors.length ? "Uyarı: " + errors.join(" | ").slice(0, 900) : null,
+      }).eq("id", t.id);
+      return { newCount: 0, errors, pushed: 0 };
+    }
+
+    const prompt = buildPrompt(t, newLinks, blocked, (prev || []).map((r) => r.url), webSearch, firstRun);
+    let anyOk = false;
 
     // Seçili AI'ları paralel çalıştır, sonuçları URL'ye göre birleştir
     const merged = new Map<string, any>();
     await Promise.all(providers.map(async (p) => {
       try {
-        const text = await ask(p, keys[p]!, models[p], { system: SYSTEM, prompt, webSearch, allowedDomains: domains });
+        const { text, usage: u } = await ask(p, keys[p]!, models[p], { system: SYSTEM, prompt, webSearch, allowedDomains: domains });
+        usage.input += u.input; usage.output += u.output; usage.searches += u.searches;
+        anyOk = true;
         for (const it of parseItems(text).slice(0, 20)) {
           if (!it || typeof it.url !== "string") continue;
           const real = p === "gemini" ? await resolveRedirect(it.url) : it.url;
           const norm = normalizeUrl(real);
           if (!norm) continue;
           // Yalnızca site takibinde: alan adı dışına çıkan ya da sayfada olmayan (uydurulmuş olabilecek) adresleri ele
-          if (!t.topic?.trim() && domains.length) {
+          if (!hasTopic && domains.length) {
             const host = new URL(norm).hostname;
             if (!domains.some((d) => host === d || host.endsWith("." + d))) continue;
             if (!webSearch && pageLinks.size && !pageLinks.has(norm)) continue;
@@ -105,6 +137,14 @@ export async function scanTarget(t: Target): Promise<ScanResult> {
         }
       } catch (e) { errors.push(`${NAMES[p]}: ${errMsg(e)}`); }
     }));
+
+    // En az bir AI cevap verdiyse sayfadaki bağlantıları "görüldü" say (bir dahaki taramada tekrar gönderilmez)
+    if (anyOk && linkMap.size) {
+      const seenNow = [...linkMap.values()].map((l) => ({ target_id: t.id, url_hash: l.hash }));
+      for (let i = 0; i < seenNow.length; i += 500) {
+        await admin.from("wt_seen").upsert(seenNow.slice(i, i + 500), { onConflict: "target_id,url_hash", ignoreDuplicates: true });
+      }
+    }
 
     // Kaydet: aynı takipte aynı URL varsa yok say
     const rows = await Promise.all([...merged.values()].map(async (m) => ({
@@ -131,14 +171,18 @@ export async function scanTarget(t: Target): Promise<ScanResult> {
 
     // Tüm AI'lar hata verdiyse hata, bir kısmı verdiyse uyarı olarak kaydet
     const allFailed = errors.length && !merged.size && errors.filter((e) => /^(Claude|OpenAI|Gemini):/.test(e)).length >= providers.length;
+    const tokens = usage.input + usage.output;
     await admin.from("wt_targets").update({
-      last_run_at: startedAt, last_new_count: inserted.length,
+      last_run_at: startedAt, last_new_count: inserted.length, last_tokens: tokens, last_searches: usage.searches, last_skipped: false,
       last_error: errors.length ? (allFailed ? "" : "Uyarı: ") + errors.join(" | ").slice(0, 900) : null,
     }).eq("id", t.id);
+    if (tokens) await admin.rpc("wt_add_usage", { p_id: t.id, p_tokens: tokens });
     return { newCount: inserted.length, errors, pushed };
   } catch (e) {
     const m = errMsg(e);
-    await admin.from("wt_targets").update({ last_run_at: startedAt, last_error: m, last_new_count: 0 }).eq("id", t.id);
+    const tokens = usage.input + usage.output;
+    await admin.from("wt_targets").update({ last_run_at: startedAt, last_error: m, last_new_count: 0, last_tokens: tokens, last_skipped: false }).eq("id", t.id);
+    if (tokens) await admin.rpc("wt_add_usage", { p_id: t.id, p_tokens: tokens });
     return { newCount: 0, errors: [m], pushed: 0 };
   }
 }

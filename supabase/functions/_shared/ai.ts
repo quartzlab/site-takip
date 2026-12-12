@@ -43,12 +43,12 @@ export async function listModels(p: Provider, key: string): Promise<string[]> {
   return ids.sort((a: string, b: string) => ver(b) - ver(a) || a.localeCompare(b));
 }
 
-/** Liste içinden makul bir varsayılan: hız/maliyet dengesi. */
+/** Liste içinden makul bir varsayılan: takip için ucuz ve hızlı model. */
 export function defaultModel(p: Provider, ids: string[]): string | null {
   if (!ids.length) return null;
   const pick = (re: RegExp, not?: RegExp) => ids.find((id) => re.test(id) && !(not && not.test(id)));
-  if (p === "claude") return pick(/sonnet/) || ids[0];
-  if (p === "openai") return pick(/^gpt-\d/, /(mini|nano|chat|preview|pro)/) || pick(/^gpt-/) || ids[0];
+  if (p === "claude") return pick(/haiku/) || pick(/sonnet/) || ids[0];
+  if (p === "openai") return pick(/^gpt-\d[\d.]*-mini$/) || pick(/mini/, /(nano|chat|preview|audio|realtime)/) || pick(/^gpt-/) || ids[0];
   return pick(/flash/, /(lite|preview|exp|thinking)/) || pick(/flash/) || ids[0];
 }
 
@@ -60,17 +60,21 @@ export type AskOpts = {
   allowedDomains?: string[]; // boşsa açık web
 };
 
-export async function ask(p: Provider, key: string, model: string, o: AskOpts): Promise<string> {
+export type Usage = { input: number; output: number; searches: number };
+export type AskResult = { text: string; usage: Usage };
+
+export async function ask(p: Provider, key: string, model: string, o: AskOpts): Promise<AskResult> {
   if (p === "claude") return askClaude(key, model, o);
   if (p === "openai") return askOpenAI(key, model, o);
   return askGemini(key, model, o);
 }
 
-async function askClaude(key: string, model: string, o: AskOpts): Promise<string> {
+async function askClaude(key: string, model: string, o: AskOpts): Promise<AskResult> {
   const tools = o.webSearch
-    ? [{ type: "web_search_20250305", name: "web_search", max_uses: 5, ...(o.allowedDomains?.length ? { allowed_domains: o.allowedDomains } : {}) }]
+    ? [{ type: "web_search_20250305", name: "web_search", max_uses: 2, ...(o.allowedDomains?.length ? { allowed_domains: o.allowedDomains } : {}) }]
     : undefined;
   const messages: any[] = [{ role: "user", content: o.prompt }];
+  const usage: Usage = { input: 0, output: 0, searches: 0 };
   // Uzun aramalarda API "pause_turn" ile durabilir: yanıtı aynen geri göndererek devam ettir
   for (let i = 0; i < 3; i++) {
     const r = await fetchT("https://api.anthropic.com/v1/messages", {
@@ -80,13 +84,17 @@ async function askClaude(key: string, model: string, o: AskOpts): Promise<string
     }, AI_TIMEOUT);
     if (!r.ok) await readErr(r, "Anthropic");
     const j = await r.json();
+    const u = j.usage || {};
+    usage.input += (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0);
+    usage.output += u.output_tokens || 0;
+    usage.searches += u.server_tool_use?.web_search_requests || 0;
     if (j.stop_reason === "pause_turn") { messages.push({ role: "assistant", content: j.content }); continue; }
-    return (j.content || []).filter((b: any) => b.type === "text").map((b: any) => b.text).join("");
+    return { text: (j.content || []).filter((b: any) => b.type === "text").map((b: any) => b.text).join(""), usage };
   }
   throw new Error("Anthropic: arama tamamlanamadı (pause_turn)");
 }
 
-async function askOpenAI(key: string, model: string, o: AskOpts): Promise<string> {
+async function askOpenAI(key: string, model: string, o: AskOpts): Promise<AskResult> {
   const tools = o.webSearch
     ? [{ type: "web_search", ...(o.allowedDomains?.length ? { filters: { allowed_domains: o.allowedDomains } } : {}) }]
     : undefined;
@@ -97,12 +105,16 @@ async function askOpenAI(key: string, model: string, o: AskOpts): Promise<string
   }, AI_TIMEOUT);
   if (!r.ok) await readErr(r, "OpenAI");
   const j = await r.json();
-  if (j.output_text) return j.output_text;
-  return (j.output || []).filter((x: any) => x.type === "message")
+  const usage: Usage = {
+    input: j.usage?.input_tokens || 0, output: j.usage?.output_tokens || 0,
+    searches: (j.output || []).filter((x: any) => x.type === "web_search_call").length,
+  };
+  const text = j.output_text || (j.output || []).filter((x: any) => x.type === "message")
     .flatMap((x: any) => x.content || []).filter((c: any) => c.type === "output_text").map((c: any) => c.text).join("");
+  return { text, usage };
 }
 
-async function askGemini(key: string, model: string, o: AskOpts): Promise<string> {
+async function askGemini(key: string, model: string, o: AskOpts): Promise<AskResult> {
   // Gemini'nin Google Search aracında alan adı filtresi yok: kısıtı isteme yaz
   const prompt = o.webSearch && o.allowedDomains?.length
     ? `${o.prompt}\n\nARAMA KISITI: Yalnızca şu alan adlarındaki sayfaları kullan (aramalarda site: operatörü kullan): ${o.allowedDomains.join(", ")}`
@@ -121,7 +133,13 @@ async function askGemini(key: string, model: string, o: AskOpts): Promise<string
   const j = await r.json();
   const c = j.candidates?.[0];
   if (!c) throw new Error(`Gemini: yanıt yok${j.promptFeedback?.blockReason ? " (" + j.promptFeedback.blockReason + ")" : ""}`);
-  return (c.content?.parts || []).map((x: any) => x.text || "").join("");
+  const m = j.usageMetadata || {};
+  const usage: Usage = {
+    input: (m.promptTokenCount || 0) + (m.toolUsePromptTokenCount || 0),
+    output: (m.candidatesTokenCount || 0) + (m.thoughtsTokenCount || 0),
+    searches: (c.groundingMetadata?.webSearchQueries || []).length,
+  };
+  return { text: (c.content?.parts || []).map((x: any) => x.text || "").join(""), usage };
 }
 
 /** Model çıktısından {"items":[...]} ya da [...] çıkarır. */
