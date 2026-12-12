@@ -58,10 +58,11 @@ export type AskOpts = {
   prompt: string;
   webSearch: boolean;
   allowedDomains?: string[]; // boşsa açık web
+  urlContext?: boolean;      // yalnızca Gemini: istemdeki adresleri Google altyapısıyla açar (PDF dâhil)
 };
 
 export type Usage = { input: number; output: number; searches: number };
-export type AskResult = { text: string; usage: Usage };
+export type AskResult = { text: string; usage: Usage; fetched?: { url: string; ok: boolean; status: string }[] };
 
 export async function ask(p: Provider, key: string, model: string, o: AskOpts): Promise<AskResult> {
   if (p === "claude") return askClaude(key, model, o);
@@ -125,7 +126,7 @@ async function askGemini(key: string, model: string, o: AskOpts): Promise<AskRes
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: o.system }] },
       contents: [{ role: "user", parts: [{ text: prompt }] }],
-      ...(o.webSearch ? { tools: [{ google_search: {} }] } : {}),
+      ...((o.webSearch || o.urlContext) ? { tools: [...(o.urlContext ? [{ url_context: {} }] : []), ...(o.webSearch ? [{ google_search: {} }] : [])] } : {}),
       generationConfig: { temperature: 0.2, maxOutputTokens: 8192 },
     }),
   }, AI_TIMEOUT);
@@ -139,7 +140,11 @@ async function askGemini(key: string, model: string, o: AskOpts): Promise<AskRes
     output: (m.candidatesTokenCount || 0) + (m.thoughtsTokenCount || 0),
     searches: (c.groundingMetadata?.webSearchQueries || []).length,
   };
-  return { text: (c.content?.parts || []).map((x: any) => x.text || "").join(""), usage };
+  const fetched = (c.urlContextMetadata?.urlMetadata || c.url_context_metadata?.url_metadata || []).map((u: any) => {
+    const status = String(u.urlRetrievalStatus || u.url_retrieval_status || "");
+    return { url: String(u.retrievedUrl || u.retrieved_url || ""), ok: /SUCCESS/.test(status), status };
+  });
+  return { text: (c.content?.parts || []).map((x: any) => x.text || "").join(""), usage, fetched };
 }
 
 /** Model çıktısından {"items":[...]} ya da [...] çıkarır. */

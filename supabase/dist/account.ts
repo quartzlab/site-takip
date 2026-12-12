@@ -326,11 +326,18 @@ ARAMA KISITI: Yaln\u0131zca \u015Fu alan adlar\u0131ndaki sayfalar\u0131 kullan 
           ]
         }
       ],
-      ...o.webSearch ? {
+      ...o.webSearch || o.urlContext ? {
         tools: [
-          {
-            google_search: {}
-          }
+          ...o.urlContext ? [
+            {
+              url_context: {}
+            }
+          ] : [],
+          ...o.webSearch ? [
+            {
+              google_search: {}
+            }
+          ] : []
         ]
       } : {},
       generationConfig: {
@@ -349,9 +356,18 @@ ARAMA KISITI: Yaln\u0131zca \u015Fu alan adlar\u0131ndaki sayfalar\u0131 kullan 
     output: (m.candidatesTokenCount || 0) + (m.thoughtsTokenCount || 0),
     searches: (c.groundingMetadata?.webSearchQueries || []).length
   };
+  const fetched = (c.urlContextMetadata?.urlMetadata || c.url_context_metadata?.url_metadata || []).map((u) => {
+    const status = String(u.urlRetrievalStatus || u.url_retrieval_status || "");
+    return {
+      url: String(u.retrievedUrl || u.retrieved_url || ""),
+      ok: /SUCCESS/.test(status),
+      status
+    };
+  });
   return {
     text: (c.content?.parts || []).map((x) => x.text || "").join(""),
-    usage
+    usage,
+    fetched
   };
 }
 function parseItems(text) {
@@ -596,6 +612,160 @@ ${seen.join("\n")}`);
   parts.push(webSearch ? newLinks.length ? "\nYukar\u0131daki ba\u011Flant\u0131lar\u0131 \xF6l\xE7\xFCte g\xF6re de\u011Ferlendir; ayr\u0131ca konuyla ilgili g\xFCncel i\xE7erik i\xE7in k\u0131sa bir web aramas\u0131 yap." : "\nG\xFCncel i\xE7erikleri bulmak i\xE7in web aramas\u0131 yap." : "\nYaln\u0131zca yukar\u0131daki ba\u011Flant\u0131lar\u0131 \xF6l\xE7\xFCte g\xF6re de\u011Ferlendir; web aramas\u0131 yapma.");
   return parts.join("\n");
 }
+var G_LIST_SYSTEM = `Sen bir web takip asistan\u0131s\u0131n. G\xF6revin, verilen liste sayfalar\u0131ndaki tekil i\xE7erik ba\u011Flant\u0131lar\u0131n\u0131 (ilan, duyuru, haber vb.) \xE7\u0131karmak ve ba\u015Fl\u0131\u011F\u0131na bakarak kullan\u0131c\u0131n\u0131n \xF6l\xE7\xFCt\xFCne kesinlikle UYMAYANLARI i\u015Faretlemek.
+Kurallar:
+- Men\xFC, kategori, ar\u015Fiv, sayfalama, ileti\u015Fim gibi gezinme ba\u011Flant\u0131lar\u0131n\u0131 alma.
+- Adresleri sayfada ge\xE7ti\u011Fi gibi, karakteri karakterine aynen kopyala; g\xF6reli adresleri sayfan\u0131n adresine g\xF6re tam adrese \xE7evir. Asla adres uydurma.
+- "eleme": yaln\u0131zca ba\u015Fl\u0131ktan \xF6l\xE7\xFCte uymayaca\u011F\u0131 a\xE7\u0131k\xE7a belliyse true (\xF6r. farkl\u0131 meslek/kadro, farkl\u0131 \xF6\u011Frenim d\xFCzeyi). Emin de\u011Filsen false.
+- \xC7\u0131kt\u0131 olarak YALNIZCA \u015Fu JSON'u ver: {"links":[{"url":"https://...","title":"kurum + kadro + tarih","eleme":false}]}`;
+var G_EVAL_SYSTEM = `Sen bir web takip asistan\u0131s\u0131n. Verilen her adresi a\xE7 (PDF olabilir), i\xE7eri\u011Fin \u015Fartlar\u0131n\u0131 oku ve kullan\u0131c\u0131n\u0131n \xF6l\xE7\xFCt\xFCne/profiline uyup uymad\u0131\u011F\u0131n\u0131 de\u011Ferlendir.
+Kurallar:
+- Uyanlar\u0131 listele. \u015Eartlardan biri belirsizse ama uyma ihtimali makulse de listele ve \xF6zette hangi \u015Fart\u0131n kontrol edilmesi gerekti\u011Fini yaz.
+- A\xE7\u0131k\xE7a uymayanlar\u0131 listeleme.
+- "url" alan\u0131na sana verilen adresi aynen yaz.
+- \xD6zet T\xFCrk\xE7e, en fazla 2 c\xFCmle: neden uygun oldu\u011Fu ve varsa son ba\u015Fvuru tarihi.
+- \xC7\u0131kt\u0131 olarak YALNIZCA \u015Fu JSON'u ver: {"items":[{"title":"...","url":"https://...","summary":"...","date":"son ba\u015Fvuru tarihi ya da bo\u015F","source":"kurum ad\u0131"}]}`;
+function parseObj(text, key) {
+  const tries = [
+    ...[
+      ...text.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)
+    ].map((m) => m[1]).reverse()
+  ];
+  const a = text.indexOf("{"), b = text.lastIndexOf("}");
+  if (a >= 0 && b > a) tries.push(text.slice(a, b + 1));
+  for (const t of tries) {
+    try {
+      const v = JSON.parse(t.trim());
+      if (v && Array.isArray(v[key])) return v[key];
+    } catch {
+    }
+  }
+  throw new Error("Model ge\xE7erli JSON d\xF6nd\xFCrmedi");
+}
+async function geminiSites(t, key, model, criteria, ourLinks, blockedUrls, seenSet, usage, errors) {
+  const add = (u) => {
+    usage.input += u.input;
+    usage.output += u.output;
+    usage.searches += u.searches;
+  };
+  const out = {
+    items: [],
+    seen: [],
+    anyOk: false
+  };
+  let listed = [];
+  if (blockedUrls.length) {
+    const r = await ask("gemini", key, model, {
+      system: G_LIST_SYSTEM,
+      webSearch: false,
+      urlContext: true,
+      prompt: `\xD6l\xE7\xFCt: ${criteria}
+
+\u015Eu sayfalar\u0131 a\xE7 ve ba\u011Flant\u0131lar\u0131 \xE7\u0131kar:
+${blockedUrls.join("\n")}`
+    });
+    add(r.usage);
+    if (r.fetched?.length && !r.fetched.some((f) => f.ok)) {
+      throw new Error(`Gemini de sayfay\u0131 a\xE7amad\u0131 (${r.fetched.map((f) => f.status.replace("URL_RETRIEVAL_STATUS_", "")).join(", ")})`);
+    }
+    for (const l of parseObj(r.text, "links")) {
+      if (!l || typeof l.url !== "string") continue;
+      let abs = l.url;
+      try {
+        abs = new URL(l.url, blockedUrls[0]).toString();
+      } catch {
+        continue;
+      }
+      const norm = normalizeUrl(abs);
+      if (!norm) continue;
+      listed.push({
+        url: abs,
+        title: String(l.title || "").slice(0, 200),
+        eleme: !!l.eleme,
+        norm,
+        hash: await sha256(norm)
+      });
+    }
+    out.anyOk = true;
+  }
+  if (ourLinks?.length) {
+    const r = await ask("gemini", key, model, {
+      system: G_LIST_SYSTEM,
+      webSearch: false,
+      prompt: `\xD6l\xE7\xFCt: ${criteria}
+
+Ba\u011Flant\u0131lar (metin -> adres). Bunlar\u0131 aynen kullan, yeni adres ekleme:
+${ourLinks.map((l) => `- ${l.text} -> ${l.href}`).join("\n")}`
+    });
+    add(r.usage);
+    const byNorm = new Map(ourLinks.map((l) => [
+      l.norm,
+      l
+    ]));
+    const flagged = /* @__PURE__ */ new Map();
+    for (const l of parseObj(r.text, "links")) {
+      const n = typeof l?.url === "string" ? normalizeUrl(l.url) : null;
+      if (n && byNorm.has(n)) flagged.set(n, !!l.eleme);
+    }
+    for (const l of ourLinks) listed.push({
+      url: l.href,
+      title: l.text,
+      eleme: flagged.get(l.norm) ?? true,
+      norm: l.norm,
+      hash: l.hash
+    });
+    out.anyOk = true;
+  }
+  const fresh = [
+    ...new Map(listed.filter((l) => !seenSet.has(l.hash)).map((l) => [
+      l.norm,
+      l
+    ])).values()
+  ];
+  const eliminated = fresh.filter((l) => l.eleme);
+  out.seen.push(...eliminated.map((l) => l.hash));
+  const candidates = fresh.filter((l) => !l.eleme);
+  if (!candidates.length) return out;
+  const batches = [
+    candidates.slice(0, 8),
+    candidates.slice(8, 16)
+  ].filter((b) => b.length);
+  if (candidates.length > 16) errors.push(`${candidates.length - 16} aday ilan bir sonraki taramaya b\u0131rak\u0131ld\u0131`);
+  await Promise.all(batches.map(async (batch) => {
+    try {
+      const r = await ask("gemini", key, model, {
+        system: G_EVAL_SYSTEM,
+        webSearch: false,
+        urlContext: true,
+        prompt: `\xD6l\xE7\xFCt/profil: ${criteria}
+
+\u015Eu adresleri a\xE7 ve de\u011Ferlendir:
+${batch.map((l) => `- ${l.title} -> ${l.url}`).join("\n")}`
+      });
+      add(r.usage);
+      const failed = (r.fetched || []).filter((f) => !f.ok).length;
+      if (failed) errors.push(`Gemini ${failed} ilan\u0131 a\xE7amad\u0131`);
+      const byNorm = new Map(batch.map((l) => [
+        l.norm,
+        l
+      ]));
+      for (const it of parseObj(r.text, "items")) {
+        const n = typeof it?.url === "string" ? normalizeUrl(it.url) : null;
+        const src = n ? byNorm.get(n) : void 0;
+        if (!src) continue;
+        out.items.push({
+          ...it,
+          url: src.url,
+          title: it.title || src.title
+        });
+      }
+      out.seen.push(...batch.map((l) => l.hash));
+    } catch (e) {
+      errors.push(`Gemini (ilan okuma): ${errMsg(e)}`);
+    }
+  }));
+  return out;
+}
 async function scanTarget(t) {
   const errors = [];
   const startedAt = (/* @__PURE__ */ new Date()).toISOString();
@@ -628,8 +798,11 @@ async function scanTarget(t) {
     if (!providers.length) throw new Error(errors.join("; ") || "Kullan\u0131labilir AI yok");
     const pages = await Promise.all(t.sites.map(digestPage));
     const blocked = [];
+    const blockedUrls = [];
+    const geminiSiteMode = t.providers.includes("gemini") && providers.includes("gemini") && t.sites.length > 0;
     for (const p of pages) {
       if (p.ok) continue;
+      blockedUrls.push(p.url);
       const host = (() => {
         try {
           return new URL(p.url).hostname;
@@ -638,10 +811,14 @@ async function scanTarget(t) {
         }
       })();
       blocked.push(host);
-      errors.push(/HTTP 40[13]/.test(p.error || "") ? `${host} sunucumuzdan gelen iste\u011Fi engelledi (${p.error}).${t.topic?.trim() ? " Bu site yerine konuyla a\xE7\u0131k web aramas\u0131 yap\u0131ld\u0131." : ""}` : `${host} \xE7ekilemedi (${p.error})`);
+      if (geminiSiteMode && /HTTP 40[13]/.test(p.error || "")) continue;
+      errors.push(/HTTP 40[13]/.test(p.error || "") ? `${host} sunucumuzdan gelen iste\u011Fi engelledi (${p.error}).${geminiSiteMode ? " Sayfa Gemini \xFCzerinden a\xE7\u0131ld\u0131." : t.topic?.trim() ? " Bu site yerine konuyla a\xE7\u0131k web aramas\u0131 yap\u0131ld\u0131." : ""}` : `${host} \xE7ekilemedi (${p.error})`);
     }
     const thinPage = (p) => !p.ok || p.text.length < 400 && p.links.length < 10;
     const usable = pages.filter((p) => !thinPage(p));
+    if (geminiSiteMode) {
+      for (const p of pages) if (p.ok && thinPage(p)) blockedUrls.push(p.url);
+    }
     const okDomains = [
       ...new Set(pages.filter((p) => p.ok).map((p) => {
         try {
@@ -679,7 +856,10 @@ async function scanTarget(t) {
       ...linkMap.values()
     ].filter((l) => !seenSet.has(l.hash)).slice(0, 150);
     const pageLinks = new Set(linkMap.keys());
-    if (!webSearch && !newLinks.length) {
+    const otherProviders = geminiSiteMode ? providers.filter((p) => p !== "gemini") : providers;
+    const needOthers = otherProviders.length > 0 && (webSearch || newLinks.length > 0);
+    const needGemini = geminiSiteMode && (blockedUrls.length > 0 || newLinks.length > 0);
+    if (!needOthers && !needGemini) {
       await admin.from("wt_targets").update({
         last_run_at: startedAt,
         last_new_count: 0,
@@ -696,8 +876,44 @@ async function scanTarget(t) {
     }
     const prompt = buildPrompt(t, newLinks, blocked, (prev || []).map((r) => r.url), webSearch, firstRun);
     let anyOk = false;
+    const extraSeen = [];
+    const criteria = [
+      t.topic?.trim() ? `Konu: ${t.topic.trim()}` : "",
+      t.filter?.trim() || "(\xF6zel \xF6l\xE7\xFCt yok)"
+    ].filter(Boolean).join(" | ");
     const merged = /* @__PURE__ */ new Map();
-    await Promise.all(providers.map(async (p) => {
+    const mergeItem = (p, it, real) => {
+      const norm = normalizeUrl(real);
+      if (!norm) return;
+      const cur = merged.get(norm);
+      if (cur) {
+        if (!cur.found_by.includes(p)) cur.found_by.push(p);
+        return;
+      }
+      merged.set(norm, {
+        url: real.trim().slice(0, 2e3),
+        norm,
+        title: String(it.title || "").slice(0, 300) || null,
+        summary: String(it.summary || "").slice(0, 1e3) || null,
+        published_at: String(it.date || "").slice(0, 60) || null,
+        source: String(it.source || new URL(norm).hostname).slice(0, 120),
+        found_by: [
+          p
+        ]
+      });
+    };
+    const jobs = [];
+    if (needGemini) jobs.push((async () => {
+      try {
+        const g = await geminiSites(t, keys.gemini, models.gemini, criteria, newLinks.length ? newLinks : null, blockedUrls, seenSet, usage, errors);
+        if (g.anyOk) anyOk = true;
+        extraSeen.push(...g.seen);
+        for (const it of g.items) mergeItem("gemini", it, it.url);
+      } catch (e) {
+        errors.push(`Gemini: ${errMsg(e)}`);
+      }
+    })());
+    if (needOthers) jobs.push(...otherProviders.map(async (p) => {
       try {
         const { text, usage: u } = await ask(p, keys[p], models[p], {
           system: SYSTEM,
@@ -740,12 +956,15 @@ async function scanTarget(t) {
         errors.push(`${NAMES[p]}: ${errMsg(e)}`);
       }
     }));
-    if (anyOk && linkMap.size) {
+    await Promise.all(jobs);
+    const seenHashes = new Set(extraSeen);
+    if (anyOk && needOthers) for (const l of linkMap.values()) seenHashes.add(l.hash);
+    if (anyOk && seenHashes.size) {
       const seenNow = [
-        ...linkMap.values()
-      ].map((l) => ({
+        ...seenHashes
+      ].map((h) => ({
         target_id: t.id,
-        url_hash: l.hash
+        url_hash: h
       }));
       for (let i = 0; i < seenNow.length; i += 500) {
         await admin.from("wt_seen").upsert(seenNow.slice(i, i + 500), {
@@ -789,7 +1008,7 @@ async function scanTarget(t) {
         errors.push(`Bildirim: ${errMsg(e)}`);
       }
     }
-    const allFailed = errors.length && !merged.size && errors.filter((e) => /^(Claude|OpenAI|Gemini):/.test(e)).length >= providers.length;
+    const allFailed = !anyOk && !merged.size && errors.some((e) => /^(Claude|OpenAI|Gemini)/.test(e));
     const tokens = usage.input + usage.output;
     await admin.from("wt_targets").update({
       last_run_at: startedAt,
