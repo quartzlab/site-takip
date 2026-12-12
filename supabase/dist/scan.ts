@@ -594,7 +594,21 @@ ${blockedUrls.join("\n")}`
     if (r.fetched?.length && !r.fetched.some((f) => f.ok)) {
       throw new Error(`Gemini de sayfay\u0131 a\xE7amad\u0131 (${r.fetched.map((f) => f.status.replace("URL_RETRIEVAL_STATUS_", "")).join(", ")})`);
     }
-    for (const l of parseObj(r.text, "links")) {
+    const fetchInfo = (r.fetched || []).map((f) => `${f.url || "?"}: ${f.status.replace("URL_RETRIEVAL_STATUS_", "") || "?"}`).join(", ") || "durum bilgisi yok";
+    console.log(JSON.stringify({
+      step: "gemini-liste",
+      target: t.id,
+      fetched: fetchInfo,
+      text: r.text.slice(0, 3e3)
+    }));
+    let rawLinks = [];
+    try {
+      rawLinks = parseObj(r.text, "links");
+    } catch {
+      throw new Error(`Gemini liste cevab\u0131 okunamad\u0131 (${fetchInfo}): ${r.text.slice(0, 300)}`);
+    }
+    if (!rawLinks.length) errors.push(`Gemini sayfay\u0131 okudu ama ilan ba\u011Flant\u0131s\u0131 \xE7\u0131karamad\u0131 (${fetchInfo}). Cevap: ${r.text.slice(0, 300)}`);
+    for (const l of rawLinks) {
       if (!l || typeof l.url !== "string") continue;
       let abs = l.url;
       try {
@@ -642,6 +656,12 @@ ${ourLinks.map((l) => `- ${l.text} -> ${l.href}`).join("\n")}`
     });
     out.anyOk = true;
   }
+  if (blockedUrls.length) console.log(JSON.stringify({
+    step: "gemini-sayim",
+    target: t.id,
+    listed: listed.length,
+    sample: listed.slice(0, 5).map((l) => l.url)
+  }));
   const fresh = [
     ...new Map(listed.filter((l) => !seenSet.has(l.hash)).map((l) => [
       l.norm,
@@ -671,6 +691,12 @@ ${batch.map((l) => `- ${l.title} -> ${l.url}`).join("\n")}`
       add(r.usage);
       const failed = (r.fetched || []).filter((f) => !f.ok).length;
       if (failed) errors.push(`Gemini ${failed} ilan\u0131 a\xE7amad\u0131`);
+      console.log(JSON.stringify({
+        step: "gemini-degerlendirme",
+        target: t.id,
+        fetched: r.fetched,
+        text: r.text.slice(0, 2e3)
+      }));
       const byNorm = new Map(batch.map((l) => [
         l.norm,
         l

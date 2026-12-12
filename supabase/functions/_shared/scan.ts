@@ -88,7 +88,12 @@ async function geminiSites(
     if (r.fetched?.length && !r.fetched.some((f) => f.ok)) {
       throw new Error(`Gemini de sayfayı açamadı (${r.fetched.map((f) => f.status.replace("URL_RETRIEVAL_STATUS_", "")).join(", ")})`);
     }
-    for (const l of parseObj(r.text, "links")) {
+    const fetchInfo = (r.fetched || []).map((f) => `${f.url || "?"}: ${f.status.replace("URL_RETRIEVAL_STATUS_", "") || "?"}`).join(", ") || "durum bilgisi yok";
+    console.log(JSON.stringify({ step: "gemini-liste", target: t.id, fetched: fetchInfo, text: r.text.slice(0, 3000) }));
+    let rawLinks: any[] = [];
+    try { rawLinks = parseObj(r.text, "links"); } catch { throw new Error(`Gemini liste cevabı okunamadı (${fetchInfo}): ${r.text.slice(0, 300)}`); }
+    if (!rawLinks.length) errors.push(`Gemini sayfayı okudu ama ilan bağlantısı çıkaramadı (${fetchInfo}). Cevap: ${r.text.slice(0, 300)}`);
+    for (const l of rawLinks) {
       if (!l || typeof l.url !== "string") continue;
       let abs = l.url;
       try { abs = new URL(l.url, blockedUrls[0]).toString(); } catch { continue; }
@@ -111,6 +116,7 @@ async function geminiSites(
     out.anyOk = true;
   }
 
+  if (blockedUrls.length) console.log(JSON.stringify({ step: "gemini-sayim", target: t.id, listed: listed.length, sample: listed.slice(0, 5).map((l) => l.url) }));
   // Yalnızca daha önce görülmemiş bağlantılar
   const fresh = [...new Map(listed.filter((l) => !seenSet.has(l.hash)).map((l) => [l.norm, l])).values()];
   const eliminated = fresh.filter((l) => l.eleme);
@@ -130,6 +136,7 @@ async function geminiSites(
       add(r.usage);
       const failed = (r.fetched || []).filter((f) => !f.ok).length;
       if (failed) errors.push(`Gemini ${failed} ilanı açamadı`);
+      console.log(JSON.stringify({ step: "gemini-degerlendirme", target: t.id, fetched: r.fetched, text: r.text.slice(0, 2000) }));
       const byNorm = new Map(batch.map((l) => [l.norm, l]));
       for (const it of parseObj(r.text, "items")) {
         const n = typeof it?.url === "string" ? normalizeUrl(it.url) : null;
