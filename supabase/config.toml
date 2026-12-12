@@ -1,0 +1,6 @@
+# Cron, JWT yerine x-cron-secret başlığıyla çağırır
+[functions.scan]
+verify_jwt = false
+
+[functions.account]
+verify_jwt = true

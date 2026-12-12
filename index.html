@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<!-- PROJE_REF: kendi Supabase proje kimliğinle değiştir (app.js'te de var) -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src https://PROJE_REF.supabase.co wss://PROJE_REF.supabase.co; img-src 'self' data:; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#f1f3f8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1016" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Site Takip">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<title>Site Takip</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=Manrope:wght@600..700&family=Source+Code+Pro:wght@400..500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f1f3f8;--panel:#fff;--sunk:#f5f7fb;--ink:#151a26;--mute:#5a6275;--faint:#8b92a3;--line:#dde1ea;--chip:#e9ecf3;--accent:#2d55c8;--accent-ink:#fff;--soft:#e2e9fb;--warn:#a35800;--warn-bg:#fcefdb;--bad:#b3261e;--bad-bg:#fbe8e6;--ok:#17734f;--ok-bg:#dcf1e7;--mono:"Source Code Pro",ui-monospace,Menlo,Consolas,monospace;--head:"Manrope","Inter",system-ui,sans-serif}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1016;--panel:#151821;--sunk:#1b1f2a;--ink:#e6e9f0;--mute:#9aa1b2;--faint:#6c7385;--line:#262b38;--chip:#222734;--accent:#7f9df5;--accent-ink:#0b1430;--soft:#1b2544;--warn:#f1b25c;--warn-bg:#33260e;--bad:#ff8b7e;--bad-bg:#3a1c19;--ok:#5fd0a0;--ok-bg:#12301f}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 "Inter",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2,h3,.brand{font-family:var(--head)}
+h1,h2,h3,p{margin:0}
+button,input,textarea,select{font:inherit;color:inherit}
+a{color:var(--accent)}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+
+/* marka: hedef halkası */
+.mark{position:relative;display:inline-block;width:24px;height:24px;flex:none;border-radius:50%;border:2px solid var(--faint)}
+.mark::before{content:"";position:absolute;inset:4px;border-radius:50%;border:2px solid var(--accent)}
+.mark::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:var(--accent)}
+
+.gate{min-height:100vh;display:grid;place-items:center;padding:24px 16px}
+.gate-card{width:100%;max-width:380px;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:32px 28px}
+.gate-card .mark{margin-bottom:18px}
+.gate-card h1{font-size:20px;font-weight:600;letter-spacing:-.01em}
+.gate-card .sub{color:var(--mute);margin:6px 0 22px}
+
+.shell{display:grid;grid-template-columns:220px minmax(0,1fr);min-height:100vh}
+.rail{position:sticky;top:0;height:100vh;padding:18px 12px;border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;gap:26px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:15px;padding:0 8px}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav a{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:7px;color:var(--mute);text-decoration:none;font-weight:500;font-size:14px;position:relative}
+.nav a svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.nav a span:first-of-type{flex:1}
+.nav a:hover{background:var(--sunk);color:var(--ink)}
+.nav a[aria-current=page]{background:var(--soft);color:var(--accent)}
+.badge{min-width:20px;padding:0 6px;border-radius:999px;background:var(--accent);color:var(--accent-ink);font-size:11px;font-weight:600;text-align:center;line-height:18px}
+.who{margin-top:auto;padding:12px 8px 0;border-top:1px solid var(--line);color:var(--mute);font-size:12.5px;word-break:break-all}
+.who button{margin-top:10px}
+main{padding:40px 32px 80px;max-width:1180px;width:100%;margin:0 auto;min-width:0}
+.page-head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap;margin-bottom:22px}
+.page-head h2{font-size:22px;font-weight:600;letter-spacing:-.01em;line-height:1.25}
+.page-head p{color:var(--mute);margin-top:4px;max-width:66ch;font-size:13.5px}
+.head-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+
+label{display:block;font-weight:500;font-size:13px;margin:14px 0 6px}
+input[type=text],input[type=email],input[type=password],input[type=search],textarea,select{width:100%;padding:8px 11px;border:1px solid var(--line);border-radius:8px;font-size:14px;background:var(--panel);color:var(--ink);transition:border-color .15s}
+input:hover,textarea:hover,select:hover{border-color:var(--faint)}
+input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--soft)}
+textarea{min-height:84px;resize:vertical;line-height:1.55}
+.hint-s{color:var(--mute);font-size:12.5px;margin-top:5px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:7px 13px;border-radius:8px;font-size:13.5px;border:1px solid var(--accent);background:var(--accent);color:var(--accent-ink);font-weight:500;cursor:pointer;text-decoration:none;transition:filter .15s,background .15s;white-space:nowrap}
+.btn:hover{filter:brightness(1.08)}
+.btn.alt{background:transparent;color:var(--accent);border-color:var(--line)}
+.btn.alt:hover{border-color:var(--accent);filter:none}
+.btn.ghost{background:transparent;border-color:transparent;color:var(--mute)}
+.btn.ghost:hover{color:var(--ink);background:var(--sunk)}
+.btn.danger{color:var(--bad)}
+.btn.sm{padding:4px 9px;font-size:13px;border-radius:7px}
+.btn:disabled{opacity:.55;cursor:default;filter:none}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:2px 9px;border-radius:999px;font-size:12px;font-weight:500;background:var(--chip);color:var(--mute);white-space:nowrap}
+.pill::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.pill.ok{background:var(--ok-bg);color:var(--ok)}
+.pill.warn{background:var(--warn-bg);color:var(--warn)}
+.pill.bad{background:var(--bad-bg);color:var(--bad)}
+.tag{display:inline-block;padding:1px 7px;border-radius:5px;font-size:11.5px;font-weight:500;background:var(--chip);color:var(--mute)}
+.tag.claude{background:#f6e7dc;color:#8a4a1c}.tag.openai{background:#dff0ea;color:#1b6a50}.tag.gemini{background:#e3e9fb;color:#2d4fb0}
+@media (prefers-color-scheme:dark){.tag.claude{background:#3a2618;color:#f0b48a}.tag.openai{background:#143127;color:#7fd8b5}.tag.gemini{background:#1b2544;color:#9fb5f7}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px;margin-bottom:16px}
+.card h3{font-size:15px;font-weight:600;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.card .hint{color:var(--mute);margin-top:4px;font-size:13px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:16px}
+.empty{border:1px dashed var(--line);border-radius:10px;padding:40px 20px;text-align:center}
+.empty h3{font-size:15px;font-weight:600}
+.empty p{color:var(--mute);margin:6px auto 16px;max-width:50ch}
+code{font-family:var(--mono);background:var(--chip);color:var(--mute);padding:1px 6px;border-radius:5px;font-size:12px}
+.note{margin-top:8px;color:var(--mute);font-size:13px;overflow-wrap:anywhere}
+.note.err{color:var(--bad)}
+.count{color:var(--faint);font-size:12.5px}
+.sgrid{display:flex;flex-direction:column;gap:16px}
+.sgrid .card{margin:0;display:grid;grid-template-columns:250px minmax(0,1fr);gap:10px 40px;padding:24px}
+.s-info h3{justify-content:flex-start}
+.s-body > :first-child{margin-top:0}
+.sgrid input[type=text],.sgrid input[type=password],.sgrid select{max-width:460px}
+@media (max-width:900px){.sgrid .card{grid-template-columns:1fr;gap:14px;padding:20px}}
+.switch{display:flex;gap:12px;align-items:flex-start;margin-top:14px;cursor:pointer;font-weight:500;font-size:14px}
+.switch input{appearance:none;flex:none;width:42px;height:24px;border-radius:999px;background:var(--line);position:relative;cursor:pointer;margin:0;transition:background .15s}
+.switch input::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:transform .15s}
+.switch input:checked{background:var(--accent)}
+.switch input:checked::after{transform:translateX(18px)}
+.switch small{display:block;color:var(--mute);font-size:13px;font-weight:400;margin-top:2px}
+.checks{display:flex;gap:8px;flex-wrap:wrap}
+.check{display:inline-flex;align-items:center;gap:8px;padding:7px 12px;border:1px solid var(--line);border-radius:8px;cursor:pointer;font-weight:500;font-size:13.5px;margin:0;background:var(--panel)}
+.check:has(input:checked){border-color:var(--accent);background:var(--soft);color:var(--accent)}
+.check:has(input:disabled){opacity:.5;cursor:not-allowed}
+.check input{accent-color:var(--accent);margin:0}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:0 20px}
+@media (max-width:760px){.grid2{grid-template-columns:1fr}}
+
+/* araç çubuğu */
+.toolbar{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:14px;border-bottom:1px solid var(--line)}
+.seg{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;max-width:100%}
+.seg button{border:0;background:transparent;padding:8px 10px 9px;font-size:13.5px;color:var(--mute);font-weight:500;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-1px;display:inline-flex;align-items:center;gap:7px;white-space:nowrap;flex:none}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-pressed=true]{color:var(--ink);border-bottom-color:var(--accent)}
+.seg .n{min-width:18px;padding:0 5px;border-radius:999px;background:var(--chip);color:var(--mute);font-size:11px;line-height:17px;text-align:center}
+.seg button[aria-pressed=true] .n{background:var(--soft);color:var(--accent)}
+.filters2{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.filters2 select{max-width:240px}
+.filters2 input{max-width:320px}
+
+/* sonuç tablosu */
+.tbl-wrap{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+table.res{width:100%;border-collapse:collapse}
+.res th{text-align:left;font-size:12px;font-weight:600;color:var(--mute);padding:10px 12px;border-bottom:1px solid var(--line);background:var(--sunk);white-space:nowrap}
+.res td{padding:11px 12px;border-top:1px solid var(--line);vertical-align:top;font-size:13.5px}
+.res tr:first-child td{border-top:0}
+.res tbody tr:hover{background:var(--sunk)}
+.res .c-date{white-space:nowrap;color:var(--mute);font-size:12.5px;width:1%}
+.res .c-tgt{max-width:160px;color:var(--mute);font-size:12.5px}
+.res .c-by{white-space:nowrap;width:1%}
+.res .c-act{white-space:nowrap;width:1%;text-align:right}
+.res .t{font-weight:600;color:var(--ink);text-decoration:none;overflow-wrap:anywhere}
+.res .t:hover{color:var(--accent);text-decoration:underline}
+.res tr.unread .t::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--accent);margin-right:7px;vertical-align:2px}
+.res tr.read .t{font-weight:500;color:var(--mute)}
+.res .s{color:var(--mute);margin-top:3px;overflow-wrap:anywhere}
+.res .meta{color:var(--faint);font-size:12px;margin-top:4px;overflow-wrap:anywhere}
+.star{border:0;background:none;cursor:pointer;color:var(--faint);font-size:17px;line-height:1;padding:3px 5px;border-radius:6px}
+.star[aria-pressed=true]{color:#e0a100}
+.star:hover{background:var(--chip)}
+.more{display:flex;justify-content:center;margin-top:14px}
+
+/* takip kartları */
+.tlist{display:flex;flex-direction:column;gap:12px}
+.tcard{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.tcard.paused{opacity:.7}
+.thead{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap}
+.thead h3{font-size:15px;font-weight:600}
+.tbody{margin-top:8px;color:var(--mute);font-size:13px;display:grid;gap:4px}
+.tbody b{color:var(--ink);font-weight:500}
+.tfoot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.tfoot .acts{display:flex;gap:6px;flex-wrap:wrap}
+.terr{margin-top:8px;padding:8px 10px;border-radius:7px;background:var(--bad-bg);color:var(--bad);font-size:12.5px;overflow-wrap:anywhere}
+.terr.warn{background:var(--warn-bg);color:var(--warn)}
+
+.qr{display:block;width:180px;height:180px;background:#fff;padding:10px;border-radius:12px;margin:10px 0}
+.code-input{font-family:var(--mono);font-size:20px!important;letter-spacing:.3em;text-align:center;max-width:220px}
+.ios{background:var(--soft);color:var(--ink);border-radius:9px;padding:12px 14px;font-size:13px;margin-top:12px}
+.ios ol{margin:6px 0 0;padding-left:18px}
+.only-mobile{display:none}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:min(92vw,520px);padding:10px 14px;border-radius:9px;font-size:13.5px;background:var(--ink);color:var(--bg);font-weight:500;z-index:20;box-shadow:0 8px 28px rgba(0,0,0,.22)}
+#toast.err{background:var(--bad);color:#fff}
+
+@media (max-width:760px){
+  .shell{grid-template-columns:minmax(0,1fr)}
+  .rail{position:fixed;inset:auto 0 0 0;height:auto;z-index:10;flex-direction:row;padding:6px 6px calc(6px + env(safe-area-inset-bottom));border-right:0;border-top:1px solid var(--line);gap:0}
+  .brand,.who{display:none}
+  .only-mobile{display:block}
+  .nav{flex-direction:row;flex:1;justify-content:space-around;gap:0}
+  .nav a{flex:1;flex-direction:column;gap:3px;padding:7px 4px;font-size:12px}
+  .nav a span:first-of-type{flex:none}
+  .nav a .badge{position:absolute;top:2px;left:calc(50% + 6px);min-width:18px;line-height:17px;font-size:11px;padding:0 5px}
+  main{padding:calc(20px + env(safe-area-inset-top)) 14px 104px}
+  .page-head h2{font-size:20px}
+  .filters2 select,.filters2 input{max-width:none}
+  /* tablo -> kart */
+  .res thead{display:none}
+  .res,.res tbody,.res tr,.res td{display:block;width:auto!important}
+  .res tr{padding:12px 14px;border-top:1px solid var(--line);position:relative}
+  .res tr:first-child{border-top:0}
+  .res td{border:0;padding:0}
+  .res .c-date,.res .c-tgt{display:inline;font-size:12px}
+  .res .c-tgt::before{content:" · "}
+  .res .c-main{margin-top:4px;padding-right:58px}
+  .res .c-by{margin-top:6px}
+  .res .c-act{position:absolute;top:10px;right:8px}
+  #toast{bottom:92px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+
+<div class="gate" id="auth">
+  <form class="gate-card" id="auth-form">
+    <span class="mark" aria-hidden="true"></span>
+    <h1>Site Takip</h1>
+    <p class="sub">Seçtiğin konu ve siteleri yapay zekâ ile tarar, yeni sonuçları sana bildirir. Hesabın yoksa aynı bilgilerle kayıt ol.</p>
+    <label for="email" style="margin-top:0">E-posta</label><input id="email" type="email" autocomplete="email" required>
+    <label for="pass">Parola</label><input id="pass" type="password" autocomplete="current-password" required>
+    <div class="row"><button class="btn" type="submit">Giriş yap</button><button class="btn alt" id="signup" type="button">Kayıt ol</button></div>
+    <button class="btn ghost sm" id="forgot" type="button" style="margin-top:12px;padding-left:0">Şifremi unuttum</button>
+    <p class="note" id="auth-msg" role="status"></p>
+  </form>
+</div>
+
+<div class="gate" id="mfa" hidden>
+  <form class="gate-card" id="mfa-form">
+    <span class="mark" aria-hidden="true"></span>
+    <h1>Doğrulama kodu</h1>
+    <p class="sub">Doğrulayıcı uygulamadaki 6 haneli kodu gir.</p>
+    <label for="mfacode" class="sr">Doğrulama kodu</label><input id="mfacode" class="code-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required>
+    <div class="row"><button class="btn" type="submit">Doğrula</button><button class="btn alt" data-logout type="button">Çıkış yap</button></div>
+    <p class="note err" id="mfa-msg" role="status"></p>
+  </form>
+</div>
+
+<div class="gate" id="recover" hidden>
+  <form class="gate-card" id="recover-form">
+    <span class="mark" aria-hidden="true"></span>
+    <h1>Yeni parola belirle</h1>
+    <p class="sub">En az 8 karakterlik yeni bir parola gir.</p>
+    <label for="newpass" style="margin-top:0">Yeni parola</label><input id="newpass" type="password" autocomplete="new-password" minlength="8" required>
+    <label for="newpass2">Yeni parola (tekrar)</label><input id="newpass2" type="password" autocomplete="new-password" minlength="8" required>
+    <div class="row"><button class="btn" type="submit">Parolayı kaydet</button></div>
+    <p class="note err" id="recover-msg" role="status"></p>
+  </form>
+</div>
+
+<div class="gate" id="pending" hidden>
+  <div class="gate-card">
+    <span class="mark" aria-hidden="true"></span>
+    <h1>Onay bekleniyor</h1>
+    <p class="sub">Hesabın oluşturuldu. Yönetici onayladığında kullanmaya başlayabilirsin. Onaydan sonra "Tekrar kontrol et"e bas.</p>
+    <div class="row"><button class="btn" id="recheck" type="button">Tekrar kontrol et</button><button class="btn alt" data-logout type="button">Çıkış yap</button></div>
+  </div>
+</div>
+
+<div class="shell" id="app" hidden>
+  <aside class="rail">
+    <div class="brand"><span class="mark" aria-hidden="true"></span>Site Takip</div>
+    <nav class="nav" aria-label="Bölümler">
+      <a href="#sonuclar" data-tab="sonuclar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/><path d="M7 5v14"/></svg><span>Sonuçlar</span><span class="badge" id="nav-badge" hidden>0</span></a>
+      <a href="#takipler" data-tab="takipler"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg><span>Takipler</span></a>
+      <a href="#ayarlar" data-tab="ayarlar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Ayarlar</span></a>
+    </nav>
+    <div class="who"><span id="who"></span><br><button class="btn alt sm" data-logout type="button">Çıkış yap</button></div>
+  </aside>
+
+  <main>
+    <!-- ===== Sonuçlar ===== -->
+    <section id="tab-sonuclar">
+      <div class="page-head">
+        <div><h2>Sonuçlar</h2><p>Takiplerinde bulunan yeni içerikler. Başlığa tıklayınca kaynak açılır ve sonuç okundu sayılır.</p></div>
+        <div class="head-actions"><button class="btn alt" id="mark-all" type="button">Tümünü okundu say</button><button class="btn alt" id="csv" type="button">CSV indir</button></div>
+      </div>
+      <div class="toolbar"><div class="seg" id="rfilter" role="group" aria-label="Sonuç filtresi"></div><span class="count" id="rcount"></span></div>
+      <div class="filters2">
+        <select id="rtarget" aria-label="Takip seç"><option value="">Tüm takipler</option></select>
+        <input id="rsearch" type="search" placeholder="Başlık, özet ya da kaynakta ara" aria-label="Sonuçlarda ara">
+      </div>
+      <div id="rlist"></div>
+      <div class="more"><button class="btn alt" id="rmore" type="button" hidden>Daha fazla yükle</button></div>
+    </section>
+
+    <!-- ===== Takipler ===== -->
+    <section id="tab-takipler" hidden>
+      <div class="page-head"><div><h2>Takipler</h2><p>Her takip, seçtiğin aralıkla otomatik taranır. Yeni sonuçlar tabloya eklenir; istersen bildirim gelir.</p></div><button class="btn" id="tadd" type="button">Takip ekle</button></div>
+
+      <div class="card" id="tform" hidden>
+        <h3 id="tform-title">Yeni takip</h3>
+        <p class="hint">Konu, site ya da ikisini birden girebilirsin. Sadece konu: AI web'de arar. Sadece site: o sayfa çekilip incelenir. İkisi: konu o sitelerde aranır.</p>
+        <div class="grid2">
+          <div><label for="tname">Takip adı</label><input id="tname" type="text" maxlength="120" placeholder="Örn. Elazığ kiralık daire"></div>
+          <div><label for="tinterval">Tarama sıklığı</label>
+            <select id="tinterval"><option value="30">30 dakikada bir</option><option value="60">Saatte bir</option><option value="180">3 saatte bir</option><option value="360" selected>6 saatte bir</option><option value="720">12 saatte bir</option><option value="1440">Günde bir</option></select></div>
+        </div>
+        <label for="ttopic">Konu</label><input id="ttopic" type="text" maxlength="1000" placeholder="Örn. KPSS 2027 tercih kılavuzu, yeni duyurular">
+        <label for="tsites">Siteler</label><textarea id="tsites" placeholder="Her satıra bir adres. Örn.&#10;https://www.osym.gov.tr/&#10;sahibinden.com/kiralik-daire/elazig" style="min-height:70px"></textarea>
+        <p class="hint-s">En fazla 10 adres. Liste sayfası ya da RSS adresi vermek en iyi sonucu verir.</p>
+        <label for="tfilter">Ölçüt / filtre</label><textarea id="tfilter" maxlength="2000" placeholder="Neyin sonuç sayılacağını yaz. Örn. 2+1, 15.000 TL altı, eşyasız olmasın. Son 3 günde yayımlananlar."></textarea>
+        <label>Tarayacak yapay zekâ</label>
+        <div class="checks" id="tproviders"></div>
+        <p class="hint-s" id="tprov-hint"></p>
+        <label class="switch"><input type="checkbox" id="tnotify" role="switch" checked><span>Yeni sonuç bulununca bildirim gönder<small>Bildirimin gelmesi için Ayarlar'dan bu cihazda bildirimleri aç.</small></span></label>
+        <div class="row"><button class="btn" id="tsave" type="button">Takibi kaydet</button><button class="btn alt" id="tcancel" type="button">Vazgeç</button></div>
+      </div>
+
+      <div id="tlist" class="tlist"></div>
+    </section>
+
+    <!-- ===== Ayarlar ===== -->
+    <section id="tab-ayarlar" hidden>
+      <div class="page-head"><div><h2>Ayarlar</h2><p>API anahtarları şifreli saklanır ve kaydedildikten sonra bir daha gösterilmez. Tarama ücreti seçtiğin sağlayıcının hesabından düşer.</p></div></div>
+      <div class="sgrid" id="ai-cards"></div>
+
+      <div class="sgrid" style="margin-top:16px">
+      <div class="card">
+        <div class="s-info">
+          <h3>Bildirimler <span class="pill" id="push-pill">-</span></h3>
+          <p class="hint">Bildirim her cihazda ayrı açılır. Telefonda ve bilgisayarda almak istiyorsan ikisinde de aç.</p>
+        </div>
+        <div class="s-body">
+          <p class="note" id="push-state" style="margin-top:0"></p>
+          <div class="row" style="margin-top:12px"><button class="btn" id="push-on" type="button">Bu cihazda aç</button><button class="btn alt" id="push-off" type="button" hidden>Bu cihazda kapat</button><button class="btn alt" id="push-test" type="button">Deneme bildirimi</button></div>
+          <div class="ios" id="ios-help" hidden>
+            <b>iPhone / iPad'de bildirim için uygulamayı ana ekrana ekle:</b>
+            <ol><li>Bu sayfayı Safari'de aç.</li><li>Paylaş düğmesine (kare ve yukarı ok) dokun.</li><li>"Ana Ekrana Ekle"yi seç.</li><li>Ana ekrandaki Site Takip simgesinden aç, giriş yap ve buradan bildirimi aç.</li></ol>
+            <p style="margin-top:6px">iOS 16.4 ve üstü gerekir.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="s-info">
+          <h3>İki adımlı doğrulama <span class="pill" id="mfa-pill">-</span></h3>
+          <p class="hint">Açıkken girişte parolana ek olarak Google Authenticator gibi bir uygulamanın ürettiği 6 haneli kod istenir.</p>
+        </div>
+        <div class="s-body">
+          <div class="row" id="mfa-off" style="margin-top:0"><button class="btn" id="mfa-start" type="button">Etkinleştir</button></div>
+          <div id="mfa-setup" hidden>
+            <p class="note" style="margin-top:0">Doğrulayıcı uygulamada bu QR kodu okut. Okutamıyorsan alttaki kodu elle gir.</p>
+            <img id="mfa-qr" class="qr" alt="İki adımlı doğrulama QR kodu">
+            <p class="note">Elle giriş kodu: <code id="mfa-secret"></code></p>
+            <label for="mfa-new">Uygulamadaki 6 haneli kod</label><input id="mfa-new" class="code-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6">
+            <div class="row"><button class="btn" id="mfa-confirm" type="button">Doğrula ve aç</button><button class="btn alt" id="mfa-cancel" type="button">Vazgeç</button></div>
+          </div>
+          <div class="row" id="mfa-on" hidden style="margin-top:0"><button class="btn alt" id="mfa-disable" type="button">Kapat</button></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="s-info">
+          <h3>Parola</h3>
+          <p class="hint">En az 8 karakter. Başka bir sitede kullanmadığın bir parola seç.</p>
+        </div>
+        <div class="s-body">
+          <label for="pw1">Yeni parola</label><input id="pw1" type="password" autocomplete="new-password" minlength="8">
+          <label for="pw2">Yeni parola (tekrar)</label><input id="pw2" type="password" autocomplete="new-password" minlength="8">
+          <div class="row"><button class="btn" id="pw-save" type="button">Parolayı değiştir</button></div>
+        </div>
+      </div>
+      </div>
+      <div class="only-mobile" style="margin-top:20px"><button class="btn alt" data-logout type="button">Çıkış yap</button></div>
+    </section>
+  </main>
+</div>
+
+<div id="toast" role="status" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js" integrity="sha384-0w2KAL2YHP6wKOkUDzkCDGgVvfmHnj02DHeQ6XcHOgTfFsGyonKOpShMH1x6nk9o" crossorigin="anonymous"></script>
+<script src="app.js"></script>
+</body>
+</html>
