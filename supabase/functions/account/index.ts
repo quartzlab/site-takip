@@ -44,7 +44,7 @@ Deno.serve(async (req) => {
       ]);
       const has = Object.fromEntries(PROVIDERS.map((p) => [p, (keys || []).some((k) => k.provider === p)]));
       return json(req, {
-        approved: prof.approved, keys: has, models: prof.models, model_cache: prof.model_cache,
+        approved: prof.approved, is_admin: !!prof.is_admin, keys: has, models: prof.models, model_cache: prof.model_cache,
         push_devices: count || 0, vapid_public: await getVapid().then((v) => v.publicKey).catch(() => null),
       });
     }
@@ -114,6 +114,31 @@ Deno.serve(async (req) => {
         await admin.from("wt_targets").update({ next_run_at: new Date(Date.now() + t.interval_min * 60_000).toISOString(), last_run_at: new Date().toISOString() }).eq("id", t.id);
         const r = await scanTarget(t as Target);
         return json(req, { ok: true, new: r.newCount, errors: r.errors });
+      }
+      // ---------- Yönetim (yalnızca yönetici) ----------
+      case "admin_users": {
+        if (!prof.is_admin) throw new HttpErr(403, "Bu işlem için yönetici olmalısın.");
+        const { data, error } = await admin.from("wt_profiles").select("user_id,email,approved,is_admin,created_at").order("created_at", { ascending: false }).limit(500);
+        if (error) throw error;
+        const { data: tc } = await admin.from("wt_targets").select("user_id");
+        const counts: Record<string, number> = {};
+        for (const r of tc || []) counts[r.user_id] = (counts[r.user_id] || 0) + 1;
+        return json(req, { users: (data || []).map((u) => ({ ...u, targets: counts[u.user_id] || 0 })) });
+      }
+      case "admin_set": {
+        if (!prof.is_admin) throw new HttpErr(403, "Bu işlem için yönetici olmalısın.");
+        const uid = String(body.user_id || "");
+        if (!uid) throw new HttpErr(400, "Kullanıcı seçilmedi");
+        if (uid === user.id) throw new HttpErr(400, "Kendi yetkini buradan değiştiremezsin.");
+        const upd: Record<string, boolean> = {};
+        if (typeof body.approved === "boolean") upd.approved = body.approved;
+        if (typeof body.is_admin === "boolean") upd.is_admin = body.is_admin;
+        if (!Object.keys(upd).length) throw new HttpErr(400, "Değişiklik yok");
+        if (upd.approved === false) upd.is_admin = false;
+        const { data, error } = await admin.from("wt_profiles").update(upd).eq("user_id", uid).select("user_id,approved,is_admin").maybeSingle();
+        if (error) throw error;
+        if (!data) throw new HttpErr(404, "Kullanıcı bulunamadı");
+        return json(req, { ok: true, user: data });
       }
       default:
         throw new HttpErr(400, "Bilinmeyen işlem");

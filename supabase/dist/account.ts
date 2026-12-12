@@ -778,6 +778,7 @@ Deno.serve(async (req) => {
       ]));
       return json(req, {
         approved: prof.approved,
+        is_admin: !!prof.is_admin,
         keys: has,
         models: prof.models,
         model_cache: prof.model_cache,
@@ -906,6 +907,41 @@ Deno.serve(async (req) => {
           ok: true,
           new: r.newCount,
           errors: r.errors
+        });
+      }
+      // ---------- Yönetim (yalnızca yönetici) ----------
+      case "admin_users": {
+        if (!prof.is_admin) throw new HttpErr(403, "Bu i\u015Flem i\xE7in y\xF6netici olmal\u0131s\u0131n.");
+        const { data, error } = await admin.from("wt_profiles").select("user_id,email,approved,is_admin,created_at").order("created_at", {
+          ascending: false
+        }).limit(500);
+        if (error) throw error;
+        const { data: tc } = await admin.from("wt_targets").select("user_id");
+        const counts = {};
+        for (const r of tc || []) counts[r.user_id] = (counts[r.user_id] || 0) + 1;
+        return json(req, {
+          users: (data || []).map((u) => ({
+            ...u,
+            targets: counts[u.user_id] || 0
+          }))
+        });
+      }
+      case "admin_set": {
+        if (!prof.is_admin) throw new HttpErr(403, "Bu i\u015Flem i\xE7in y\xF6netici olmal\u0131s\u0131n.");
+        const uid = String(body.user_id || "");
+        if (!uid) throw new HttpErr(400, "Kullan\u0131c\u0131 se\xE7ilmedi");
+        if (uid === user.id) throw new HttpErr(400, "Kendi yetkini buradan de\u011Fi\u015Ftiremezsin.");
+        const upd = {};
+        if (typeof body.approved === "boolean") upd.approved = body.approved;
+        if (typeof body.is_admin === "boolean") upd.is_admin = body.is_admin;
+        if (!Object.keys(upd).length) throw new HttpErr(400, "De\u011Fi\u015Fiklik yok");
+        if (upd.approved === false) upd.is_admin = false;
+        const { data, error } = await admin.from("wt_profiles").update(upd).eq("user_id", uid).select("user_id,approved,is_admin").maybeSingle();
+        if (error) throw error;
+        if (!data) throw new HttpErr(404, "Kullan\u0131c\u0131 bulunamad\u0131");
+        return json(req, {
+          ok: true,
+          user: data
         });
       }
       default:

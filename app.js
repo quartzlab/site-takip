@@ -13,7 +13,7 @@ const sb = supabase.createClient(SUPABASE_URL, ANON_KEY);
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const TABS = ["sonuclar", "takipler", "ayarlar"];
+const TABS = ["sonuclar", "takipler", "yonetim", "ayarlar"];
 const PROV = { claude: "Claude", openai: "OpenAI", gemini: "Gemini" };
 const PROV_INFO = {
   claude: { co: "Anthropic", url: "console.anthropic.com > API Keys" },
@@ -22,7 +22,7 @@ const PROV_INFO = {
 };
 const IV_LABEL = { 30: "30 dakikada bir", 60: "Saatte bir", 180: "3 saatte bir", 360: "6 saatte bir", 720: "12 saatte bir", 1440: "Günde bir" };
 const PAGE = 100;
-const state = { st: null, targets: [], results: [], rfilter: "unread", hasMore: false, editing: null, unread: 0 };
+const state = { st: null, targets: [], results: [], rfilter: "unread", hasMore: false, editing: null, unread: 0, users: [], afilter: "pending" };
 
 let toastTimer;
 function toast(msg, isErr) {
@@ -61,7 +61,9 @@ function rel(s) {
 function hashParts() { const [t, q] = location.hash.slice(1).split("?"); return { tab: t, q: new URLSearchParams(q || "") }; }
 function showTab() {
   const { tab, q } = hashParts();
-  const t = TABS.includes(tab) ? tab : "sonuclar";
+  let t = TABS.includes(tab) ? tab : "sonuclar";
+  if (t === "yonetim" && !state.st?.is_admin) t = "sonuclar";
+  if (t === "yonetim" && state.st?.is_admin && !state.users.length) loadUsers();
   TABS.forEach((n) => {
     $("#tab-" + n).hidden = n !== t;
     const a = document.querySelector(`[data-tab="${n}"]`);
@@ -89,9 +91,10 @@ async function refresh() {
   const waiting = !!state.st && state.st.approved === false;
   $("#pending").hidden = !waiting; $("#app").hidden = waiting;
   if (waiting) return;
+  $("#nav-admin").hidden = !state.st?.is_admin;
   showTab();
   renderAiCards();
-  await Promise.all([loadTargets(), renderMfa(), renderPush()]);
+  await Promise.all([loadTargets(), renderMfa(), renderPush(), state.st?.is_admin ? loadUsers() : null]);
   await loadResults();
 }
 
@@ -349,6 +352,47 @@ $("#tlist").onclick = async (ev) => {
     if (error) { toast(error.message, true); return; }
     toast("Takip silindi."); await loadTargets(); loadResults();
   }
+};
+
+// ---------- Yönetim ----------
+async function loadUsers() {
+  try { state.users = (await api("admin_users")).users; } catch (e) { toast(e.message, true); return; }
+  renderUsers();
+}
+function renderUsers() {
+  const me = state.st?.is_admin ? $("#who").textContent : "";
+  const u = state.users, pending = u.filter((x) => !x.approved).length;
+  const ab = $("#admin-badge"); ab.textContent = pending; ab.hidden = !pending;
+  const defs = [["pending", "Onay bekleyen", pending], ["approved", "Onaylı", u.length - pending], ["all", "Hepsi", u.length]];
+  $("#afilter").innerHTML = defs.map(([k, l, c]) => `<button type="button" data-af="${k}" aria-pressed="${state.afilter === k}">${l}<span class="n">${c}</span></button>`).join("");
+  const list = state.afilter === "pending" ? u.filter((x) => !x.approved) : state.afilter === "approved" ? u.filter((x) => x.approved) : u;
+  $("#acount").textContent = "";
+  if (!list.length) { $("#alist").innerHTML = `<div class="empty"><h3>${state.afilter === "pending" ? "Onay bekleyen kullanıcı yok" : "Kullanıcı yok"}</h3><p>Yeni kayıtlar burada görünür.</p></div>`; return; }
+  $("#alist").innerHTML = `<div class="ulist">${list.map((x) => {
+    const self = x.email === me;
+    const role = x.is_admin ? `<span class="pill ok">Yönetici</span>` : x.approved ? `<span class="pill ok">Onaylı</span>` : `<span class="pill warn">Onay bekliyor</span>`;
+    const acts = self ? `<span class="count">Sen</span>` : !x.approved
+      ? `<button class="btn sm" type="button" data-uset="${x.user_id}" data-approved="1">Onayla</button><button class="btn alt sm" type="button" data-uset="${x.user_id}" data-admin="1">Yönetici yap</button>`
+      : `${x.is_admin ? `<button class="btn alt sm" type="button" data-uset="${x.user_id}" data-admin="0">Yöneticiliği al</button>` : `<button class="btn alt sm" type="button" data-uset="${x.user_id}" data-admin="1">Yönetici yap</button>`}<button class="btn alt sm danger" type="button" data-uset="${x.user_id}" data-approved="0">Erişimi kaldır</button>`;
+    return `<div class="urow"><span class="em">${esc(x.email || x.user_id)}</span><span class="acts">${acts}</span><span class="meta">${role}<span>Kayıt ${fmtDate(x.created_at)}</span><span>${x.targets} takip</span></span></div>`;
+  }).join("")}</div>`;
+}
+$("#afilter").onclick = (ev) => { const f = ev.target.closest("[data-af]")?.dataset.af; if (f) { state.afilter = f; renderUsers(); } };
+$("#admin-refresh").onclick = (ev) => { const done = busy(ev.currentTarget, "Yenileniyor…"); loadUsers().finally(done); };
+$("#alist").onclick = async (ev) => {
+  const b = ev.target.closest("[data-uset]"); if (!b) return;
+  const extra = {};
+  if (b.dataset.approved != null) extra.approved = b.dataset.approved === "1";
+  if (b.dataset.admin != null) extra.is_admin = b.dataset.admin === "1";
+  if (extra.approved === false || extra.is_admin === false) {
+    if (b.dataset.armed !== "1") { const t = b.textContent; b.dataset.armed = "1"; b.textContent = "Emin misin?"; setTimeout(() => { b.dataset.armed = ""; b.textContent = t; }, 4000); return; }
+  }
+  const done = busy(b, "…");
+  try {
+    await api("admin_set", { user_id: b.dataset.uset, ...extra });
+    toast(extra.is_admin === true ? "Yönetici yapıldı." : extra.is_admin === false ? "Yöneticilik alındı." : extra.approved ? "Kullanıcı onaylandı." : "Erişim kaldırıldı.");
+    await loadUsers();
+  } catch (e) { toast(e.message, true); done(); }
 };
 
 // ---------- AI anahtarları ----------

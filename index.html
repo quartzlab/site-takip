@@ -163,6 +163,13 @@ table.res{width:100%;border-collapse:collapse}
 .terr{margin-top:8px;padding:8px 10px;border-radius:7px;background:var(--bad-bg);color:var(--bad);font-size:12.5px;overflow-wrap:anywhere}
 .terr.warn{background:var(--warn-bg);color:var(--warn)}
 
+.ulist{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.urow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;padding:12px 16px;border-top:1px solid var(--line);align-items:center}
+.urow:first-child{border-top:0}
+.urow .em{font-weight:500;overflow-wrap:anywhere}
+.urow .meta{color:var(--faint);font-size:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.urow .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;grid-row:1 / span 2;grid-column:2}
+@media (max-width:760px){.urow{grid-template-columns:1fr}.urow .acts{grid-row:auto;grid-column:1;justify-content:flex-start}}
 .qr{display:block;width:180px;height:180px;background:#fff;padding:10px;border-radius:12px;margin:10px 0}
 .code-input{font-family:var(--mono);font-size:20px!important;letter-spacing:.3em;text-align:center;max-width:220px}
 .ios{background:var(--soft);color:var(--ink);border-radius:9px;padding:12px 14px;font-size:13px;margin-top:12px}
@@ -252,6 +259,7 @@ table.res{width:100%;border-collapse:collapse}
     <nav class="nav" aria-label="Bölümler">
       <a href="#sonuclar" data-tab="sonuclar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18M3 12h18M3 19h18"/><path d="M7 5v14"/></svg><span>Sonuçlar</span><span class="badge" id="nav-badge" hidden>0</span></a>
       <a href="#takipler" data-tab="takipler"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></svg><span>Takipler</span></a>
+      <a href="#yonetim" data-tab="yonetim" id="nav-admin" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg><span>Yönetim</span><span class="badge" id="admin-badge" hidden>0</span></a>
       <a href="#ayarlar" data-tab="ayarlar"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg><span>Ayarlar</span></a>
     </nav>
     <div class="who"><span id="who"></span><br><button class="btn alt sm" data-logout type="button">Çıkış yap</button></div>
@@ -297,6 +305,13 @@ table.res{width:100%;border-collapse:collapse}
       </div>
 
       <div id="tlist" class="tlist"></div>
+    </section>
+
+    <!-- ===== Yönetim ===== -->
+    <section id="tab-yonetim" hidden>
+      <div class="page-head"><div><h2>Yönetim</h2><p>Kayıt olan kullanıcıları onayla ya da erişimlerini kaldır. Onaysız kullanıcılar takip ekleyemez ve taranmaz.</p></div><button class="btn alt" id="admin-refresh" type="button">Yenile</button></div>
+      <div class="toolbar"><div class="seg" id="afilter" role="group" aria-label="Kullanıcı filtresi"></div><span class="count" id="acount"></span></div>
+      <div id="alist"></div>
     </section>
 
     <!-- ===== Ayarlar ===== -->
