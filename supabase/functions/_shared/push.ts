@@ -1,21 +1,30 @@
 import webpush from "npm:web-push@3.6.7";
-import { admin } from "./common.ts";
+import { admin, vaultSecret } from "./common.ts";
 
-let ready = false;
-function init() {
-  if (ready) return true;
-  const pub = Deno.env.get("VAPID_PUBLIC_KEY"), priv = Deno.env.get("VAPID_PRIVATE_KEY");
-  if (!pub || !priv) return false;
-  webpush.setVapidDetails(Deno.env.get("VAPID_SUBJECT") || "mailto:admin@example.com", pub, priv);
-  ready = true;
-  return true;
+type Vapid = { publicKey: string; privateKey: string };
+let vapidP: Promise<Vapid> | null = null;
+
+/** VAPID anahtarları: env'de varsa onlar, yoksa Vault'ta ilk kullanımda üretilir. */
+export function getVapid(): Promise<Vapid> {
+  if (!vapidP) {
+    vapidP = (async () => {
+      const pub = Deno.env.get("VAPID_PUBLIC_KEY"), priv = Deno.env.get("VAPID_PRIVATE_KEY");
+      const v: Vapid = pub && priv
+        ? { publicKey: pub, privateKey: priv }
+        : JSON.parse((await vaultSecret("wt_vapid", () => JSON.stringify(webpush.generateVAPIDKeys())))!);
+      webpush.setVapidDetails(Deno.env.get("VAPID_SUBJECT") || "https://quartzlab.github.io/site-takip/", v.publicKey, v.privateKey);
+      return v;
+    })();
+    vapidP.catch(() => (vapidP = null));
+  }
+  return vapidP;
 }
 
 export type PushPayload = { title: string; body: string; url?: string; tag?: string };
 
 /** Kullanıcının tüm cihazlarına bildirim yollar; ölü abonelikleri siler. Gönderilen cihaz sayısını döner. */
 export async function pushToUser(userId: string, p: PushPayload): Promise<number> {
-  if (!init()) throw new Error("VAPID anahtarları tanımlı değil");
+  await getVapid();
   const { data: subs } = await admin.from("wt_push_subs").select("id,endpoint,p256dh,auth").eq("user_id", userId);
   let sent = 0;
   await Promise.all((subs || []).map(async (s) => {

@@ -20,7 +20,9 @@ async function run() {
 }
 
 Deno.serve(async (req) => {
-  if (!sameSecret(req.headers.get("x-cron-secret") || "", Deno.env.get("CRON_SECRET") || "")) {
+  // CRON_SECRET tanımlıysa zorunlu. Tanımlı değilse de zararsız: yalnızca zamanı gelmiş takipler taranır.
+  const secret = Deno.env.get("CRON_SECRET");
+  if (secret && !sameSecret(req.headers.get("x-cron-secret") || "", secret)) {
     return new Response("forbidden", { status: 403 });
   }
   // Çağıranı bekletme: işi arka planda sürdür

@@ -3,4 +3,4 @@
 verify_jwt = false
 
 [functions.account]
-verify_jwt = true
+verify_jwt = false  # kullanıcı oturumu fonksiyon içinde doğrulanır (yeni API anahtarlarıyla uyumlu)

@@ -1,7 +1,7 @@
 // Arayüzün sunucu tarafı işlemleri: anahtarlar, modeller, push abonelikleri, elle tarama.
 import { admin, cors, encrypt, errMsg, json, loadKeys, PROVIDERS, type Provider } from "../_shared/common.ts";
 import { defaultModel, listModels } from "../_shared/ai.ts";
-import { pushToUser } from "../_shared/push.ts";
+import { getVapid, pushToUser } from "../_shared/push.ts";
 import { scanTarget, type Target } from "../_shared/scan.ts";
 
 class HttpErr extends Error { constructor(public status: number, msg: string, public extra: Record<string, unknown> = {}) { super(msg); } }
@@ -45,7 +45,7 @@ Deno.serve(async (req) => {
       const has = Object.fromEntries(PROVIDERS.map((p) => [p, (keys || []).some((k) => k.provider === p)]));
       return json(req, {
         approved: prof.approved, keys: has, models: prof.models, model_cache: prof.model_cache,
-        push_devices: count || 0, vapid_public: Deno.env.get("VAPID_PUBLIC_KEY") || null,
+        push_devices: count || 0, vapid_public: await getVapid().then((v) => v.publicKey).catch(() => null),
       });
     }
 

@@ -3,8 +3,8 @@
 if (window.top !== window.self) { document.documentElement.innerHTML = ""; throw new Error("frame"); }
 
 // Bu iki değer herkese açık olabilir (güvenliği RLS ve giriş sağlar). service_role anahtarını ASLA buraya koyma.
-const SUPABASE_URL = "https://PROJE_REF.supabase.co";
-const ANON_KEY = "ANON_KEY";
+const SUPABASE_URL = "https://ozfebclvlwgntlponlfi.supabase.co";
+const ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im96ZmViY2x2bHdnbnRscG9ubGZpIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTcxMDA2NDksImV4cCI6MjExMjY3NjY0OX0.9ZTwhE6LuERvT-1-aurjnSSu7y-9b8EgHFxjNmRTMXg";
 
 let recovering = location.hash.includes("type=recovery");
 const linkError = /error_description=/.test(location.hash) ? "Bağlantı geçersiz ya da süresi dolmuş. Şifremi unuttum ile yeniden iste." : "";

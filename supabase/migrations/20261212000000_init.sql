@@ -90,6 +90,15 @@ create table if not exists public.wt_push_subs (
   created_at timestamptz not null default now()
 );
 
+-- ---------- Tablo yetkileri (proje "API erişimini otomatik verme" ayarı kapalı olsa da çalışsın) ----------
+grant usage on schema public to anon, authenticated, service_role;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+grant select, delete on public.wt_targets, public.wt_results, public.wt_push_subs to authenticated;
+grant select on public.wt_profiles to authenticated;
+revoke all on public.wt_keys from anon, authenticated;
+revoke all on public.wt_profiles, public.wt_targets, public.wt_results, public.wt_push_subs from anon;
+
 -- ---------- RLS ----------
 alter table public.wt_profiles  enable row level security;
 alter table public.wt_keys      enable row level security;
@@ -184,3 +193,36 @@ language sql security definer set search_path = public as $$
   ) old where r.id = old.id;
 $$;
 revoke all on function public.wt_trim_results() from public, anon, authenticated;
+
+-- ---------- Sunucu gizli değerleri (Supabase Vault) ----------
+-- Şifreleme ve bildirim anahtarları edge function tarafından ilk kullanımda üretilip burada saklanır.
+-- Yalnızca service_role (edge function) çağırabilir.
+create or replace function public.wt_secret(p_name text) returns text
+language sql stable security definer set search_path = public, vault as $$
+  select decrypted_secret from vault.decrypted_secrets where name = p_name limit 1
+$$;
+
+create or replace function public.wt_secret_init(p_name text, p_value text) returns text
+language plpgsql security definer set search_path = public, vault as $$
+declare v text;
+begin
+  if p_name not like 'wt\_%' then raise exception 'izin verilmeyen ad'; end if;
+  select decrypted_secret into v from vault.decrypted_secrets where name = p_name;
+  if v is null then
+    begin
+      perform vault.create_secret(p_value, p_name);
+      v := p_value;
+    exception when unique_violation then
+      select decrypted_secret into v from vault.decrypted_secrets where name = p_name;
+    end;
+  end if;
+  return v;
+end $$;
+
+revoke all on function public.wt_secret(text) from public, anon, authenticated;
+revoke all on function public.wt_secret_init(text, text) from public, anon, authenticated;
+grant execute on function public.wt_secret(text) to service_role;
+grant execute on function public.wt_secret_init(text, text) to service_role;
+
+grant execute on function public.wt_claim_due(int) to service_role;
+grant execute on function public.wt_trim_results() to service_role;
