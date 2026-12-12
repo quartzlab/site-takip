@@ -57,10 +57,22 @@ export async function scanTarget(t: Target): Promise<ScanResult> {
     if (!providers.length) throw new Error(errors.join("; ") || "Kullanılabilir AI yok");
 
     const pages = await Promise.all(t.sites.map(digestPage));
-    const domains = [...new Set(t.sites.map((s) => { try { return domainOf(s); } catch { return ""; } }).filter(Boolean))];
+    // Erişilemeyen siteleri kullanıcıya göster (sessizce "0 yeni" demesin)
+    for (const p of pages) {
+      if (p.ok) continue;
+      const host = (() => { try { return new URL(p.url).hostname; } catch { return p.url; } })();
+      errors.push(/HTTP 40[13]/.test(p.error || "")
+        ? `${host} sunucumuzdan gelen isteği engelledi (${p.error}). Bu site yerine konuyla açık web araması yapıldı.`
+        : `${host} çekilemedi (${p.error})`);
+    }
+    const okDomains = [...new Set(pages.filter((p) => p.ok).map((p) => { try { return domainOf(p.url); } catch { return ""; } }).filter(Boolean))];
+    const allDomains = [...new Set(t.sites.map((s) => { try { return domainOf(s); } catch { return ""; } }).filter(Boolean))];
+    const hasTopic = !!t.topic?.trim();
+    // Konu varsa: aramayı yalnızca erişilebilen sitelerle sınırla; hiçbiri erişilemiyorsa açık web'de ara
+    const domains = hasTopic ? okDomains : allDomains;
     // Konu varsa ya da sayfa boş/çekilemediyse (JS ile yüklenen siteler) web aramasını aç
     const thin = pages.some((p) => !p.ok || (p.text.length < 400 && p.links.length < 10));
-    const webSearch = !!t.topic?.trim() || !t.sites.length || thin;
+    const webSearch = hasTopic || !t.sites.length || thin;
     const prompt = buildPrompt(t, pages, (prev || []).map((r) => r.url), webSearch);
     const pageLinks = new Set(pages.flatMap((p) => p.links.map((l) => normalizeUrl(l.href))).filter(Boolean) as string[]);
 

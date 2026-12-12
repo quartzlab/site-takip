@@ -601,7 +601,27 @@ async function scanTarget(t) {
     });
     if (!providers.length) throw new Error(errors.join("; ") || "Kullan\u0131labilir AI yok");
     const pages = await Promise.all(t.sites.map(digestPage));
-    const domains = [
+    for (const p of pages) {
+      if (p.ok) continue;
+      const host = (() => {
+        try {
+          return new URL(p.url).hostname;
+        } catch {
+          return p.url;
+        }
+      })();
+      errors.push(/HTTP 40[13]/.test(p.error || "") ? `${host} sunucumuzdan gelen iste\u011Fi engelledi (${p.error}). Bu site yerine konuyla a\xE7\u0131k web aramas\u0131 yap\u0131ld\u0131.` : `${host} \xE7ekilemedi (${p.error})`);
+    }
+    const okDomains = [
+      ...new Set(pages.filter((p) => p.ok).map((p) => {
+        try {
+          return domainOf(p.url);
+        } catch {
+          return "";
+        }
+      }).filter(Boolean))
+    ];
+    const allDomains = [
       ...new Set(t.sites.map((s) => {
         try {
           return domainOf(s);
@@ -610,8 +630,10 @@ async function scanTarget(t) {
         }
       }).filter(Boolean))
     ];
+    const hasTopic = !!t.topic?.trim();
+    const domains = hasTopic ? okDomains : allDomains;
     const thin = pages.some((p) => !p.ok || p.text.length < 400 && p.links.length < 10);
-    const webSearch = !!t.topic?.trim() || !t.sites.length || thin;
+    const webSearch = hasTopic || !t.sites.length || thin;
     const prompt = buildPrompt(t, pages, (prev || []).map((r) => r.url), webSearch);
     const pageLinks = new Set(pages.flatMap((p) => p.links.map((l) => normalizeUrl(l.href))).filter(Boolean));
     const merged = /* @__PURE__ */ new Map();
